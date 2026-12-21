@@ -23,6 +23,10 @@ export interface AuthUser {
   username: string;
   displayName: string;
   role: 'admin';
+  /** EADAF 用户 ID（SSO 登录时由 EADAF /auth/check 提供） */
+  eadafUserId?: string;
+  roleCodes?: string[];
+  authSource?: 'eadaf' | 'dev';
 }
 
 export interface AppMeta {

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import type { AppMeta, AuthUser } from '@shared/types';
-import { getMe, loginApi, logoutApi } from '@/api';
+import { getMe, logoutApi } from '@/api';
 import { buildLoginRedirect } from '@/utils/misc';
 import { BrandMark } from '@/components/BrandMark';
 
@@ -14,7 +14,6 @@ interface AuthContextValue {
   meta: AppMeta | null;
   /** 刚由管理员主动退出：RequireAuth 应直接回 /login 并保留 state，而不是带 redirect 参数。 */
   justLoggedOut: boolean;
-  login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   setAnonymous: () => void;
 }
@@ -66,27 +65,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('fspm:unauthorized', onUnauthorized);
   }, [applyAnonymous]);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const result = await loginApi({ username, password });
-    setJustLoggedOut(false);
-    setUser(result.user);
-    setMeta(result.meta);
-    setStatus('authenticated');
-  }, []);
-
   const logout = useCallback(async () => {
     setJustLoggedOut(true);
+    let logoutUrl = '';
     try {
-      await logoutApi();
+      const result = await logoutApi();
+      logoutUrl = result.logoutUrl || '';
+    } catch {
+      // 即使退出接口异常，也清理本地状态；随后走登录页（若 EADAF 单点会话仍在，会再次进入）。
     } finally {
       setUser(null);
       setStatus('anonymous');
     }
+    // 走 EADAF 单点登出中转页（清 EADAF 会话并回跳 /login?logged_out=1）；dev-login 会话则直接回登录页。
+    window.location.assign(logoutUrl || '/login?logged_out=1');
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, meta, justLoggedOut, login, logout, setAnonymous: applyAnonymous }),
-    [status, user, meta, justLoggedOut, login, logout, applyAnonymous],
+    () => ({ status, user, meta, justLoggedOut, logout, setAnonymous: applyAnonymous }),
+    [status, user, meta, justLoggedOut, logout, applyAnonymous],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

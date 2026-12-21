@@ -1,48 +1,64 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  checkLoginRateLimit,
-  clearLoginFailures,
-  createSession,
-  destroySession,
-  recordLoginFailure,
-  verifyAdminCredentials,
-} from '../../server/auth';
-import { readEnv } from '../../server/env';
-import { HttpError } from '../../server/errors';
+import crypto from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { SESSION_COOKIE, createSession, destroySession, readSession } from '../../server/auth';
+import { buildAuthorizeUrl, createPkcePair, sanitizeRedirect } from '../../server/sso';
 
-describe('管理员会话与凭据', () => {
-  beforeEach(() => {
-    clearLoginFailures('127.0.0.1');
-  });
-
-  it('会话可创建、读取与销毁', () => {
-    const session = createSession('admin', '平台管理员');
+describe('EADAF SSO 会话与授权辅助', () => {
+  it('会话可创建、读取与销毁，并保留 EADAF 用户资料', () => {
+    const session = createSession({
+      username: 'fang',
+      displayName: '方',
+      eadafUserId: 'eadaf-user-1',
+      roleCodes: ['SUPER_ADMIN'],
+      authSource: 'eadaf',
+    });
     expect(session.token.length).toBeGreaterThan(20);
     expect(session.expiresAt).toBeGreaterThan(Date.now());
+    const record = readSession({ cookies: { [SESSION_COOKIE]: session.token } } as any);
+    expect(record).not.toBeNull();
+    expect(record?.username).toBe('fang');
+    expect(record?.displayName).toBe('方');
+    expect(record?.eadafUserId).toBe('eadaf-user-1');
+    expect(record?.roleCodes).toEqual(['SUPER_ADMIN']);
+    expect(record?.authSource).toBe('eadaf');
     destroySession(session.token);
+    expect(readSession({ cookies: { [SESSION_COOKIE]: session.token } } as any)).toBeNull();
   });
 
-  it('环境管理员凭据比对：正确通过、错误拒绝', () => {
-    const env = readEnv();
-    if (!env.admin.password) return; // 未配置 .env 的纯单元环境跳过
-    expect(verifyAdminCredentials(env.admin.username, env.admin.password)).toBe(true);
-    expect(verifyAdminCredentials(env.admin.username, `${env.admin.password}-wrong`)).toBe(false);
-    expect(verifyAdminCredentials(`${env.admin.username}-other`, env.admin.password)).toBe(false);
+  it('sanitizeRedirect 只允许站内相对路径，阻断开放重定向', () => {
+    expect(sanitizeRedirect('/groups?tab=active')).toBe('/groups?tab=active');
+    expect(sanitizeRedirect('/conversations')).toBe('/conversations');
+    expect(sanitizeRedirect('https://evil.example/x')).toBe('/');
+    expect(sanitizeRedirect('//evil.example/x')).toBe('/');
+    expect(sanitizeRedirect('/login?redirect=/x')).toBe('/');
+    expect(sanitizeRedirect('/auth/callback')).toBe('/');
+    expect(sanitizeRedirect('javascript:alert(1)')).toBe('/');
+    expect(sanitizeRedirect(undefined)).toBe('/');
   });
 
-  it('连续失败触发登录限流', () => {
-    const ip = `10.0.0.${Math.floor(Math.random() * 200) + 1}`;
-    for (let i = 0; i < 8; i += 1) {
-      recordLoginFailure(ip);
-    }
-    try {
-      checkLoginRateLimit(ip);
-      throw new Error('should have been rate-limited');
-    } catch (error) {
-      expect(error).toBeInstanceOf(HttpError);
-      expect((error as HttpError).status).toBe(429);
-    }
-    clearLoginFailures(ip);
-    expect(() => checkLoginRateLimit(ip)).not.toThrow();
+  it('PKCE S256 与 EADAF 授权 URL：参数正确且不泄露 client_secret', () => {
+    const { verifier, challenge } = createPkcePair();
+    expect(verifier.length).toBeGreaterThan(30);
+    expect(challenge).toBe(crypto.createHash('sha256').update(verifier).digest('base64url'));
+    const url = new URL(
+      buildAuthorizeUrl({
+        frontendUrl: 'https://eadaf.jiayuanzhizao.com',
+        appId: '950a05f9-2a2f-4949-95ee-a777f78d1a41',
+        redirectUri: 'https://laibao.jiayuanzhizao.com/auth/callback',
+        state: 'state-abc',
+        challenge,
+        nonce: 'nonce-xyz',
+      }),
+    );
+    expect(url.origin).toBe('https://eadaf.jiayuanzhizao.com');
+    expect(url.pathname).toBe('/oauth/authorize');
+    expect(url.searchParams.get('client_id')).toBe('950a05f9-2a2f-4949-95ee-a777f78d1a41');
+    expect(url.searchParams.get('redirect_uri')).toBe('https://laibao.jiayuanzhizao.com/auth/callback');
+    expect(url.searchParams.get('response_type')).toBe('code');
+    expect(url.searchParams.get('scope')).toBe('openid profile');
+    expect(url.searchParams.get('state')).toBe('state-abc');
+    expect(url.searchParams.get('code_challenge')).toBe(challenge);
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.toString()).not.toContain('client_secret');
   });
 });

@@ -22,7 +22,14 @@ async function main(): Promise<void> {
       env: env.nodeEnv,
       eadaf: env.eadaf.baseUrl,
     });
-    logger.info(`管理员账号：${env.admin.username}（密码见本机 .env 的 ADMIN_PASSWORD，不写入日志）`);
+    logger.info(
+      env.sso.enabled
+        ? `EADAF 单点登录已启用（${env.sso.frontendUrl}）；回调地址 ${env.sso.redirectUri}`
+        : 'EADAF 单点登录尚未配置（缺少 EADAF_APP_ID / EADAF_APP_SECRET / EADAF_FRONTEND），登录页将提示配置缺失',
+    );
+    if (env.sso.devLoginEnabled) {
+      logger.warn('本地开发免 SSO 登录已启用：/auth/dev-login（仅限本机回环地址或非生产环境；生产公网请确保 ALLOW_DEV_LOGIN 未开启）');
+    }
     // 飞书长连接：默认自动启动（可用 FEISHU_WS_ENABLED=false 关闭，本地开发请关闭以免与线上抢事件）。
     startBotRuntime();
   });

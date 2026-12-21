@@ -19,12 +19,8 @@ for (const raw of fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split(/\r?\n/
   env[line.slice(0, i).trim()] = v;
 }
 const base = (process.argv[2] || env.APP_BASE_URL || 'http://127.0.0.1:6099').replace(/\/+$/, '');
-const adminUser = env.ADMIN_USERNAME || 'admin';
-const adminPass = env.ADMIN_PASSWORD;
-if (!adminPass) {
-  console.error('缺少 ADMIN_PASSWORD（读取 .env 失败），无法执行冒烟验证');
-  process.exit(1);
-}
+const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(base);
+const devLoginEnabled = ['1', 'true', 'yes', 'on'].includes(String(env.ALLOW_DEV_LOGIN || '').toLowerCase()) && isLoopback;
 
 let cookie = '';
 const results = [];
@@ -95,10 +91,17 @@ async function main() {
 
   // 登录
   {
-    await call('POST', '/api/auth/login', { body: { username: adminUser, password: `${adminPass}-wrong` }, expectStatus: 401 });
-    const login = await call('POST', '/api/auth/login', { body: { username: adminUser, password: adminPass }, expectStatus: 200 });
-    expect('管理员登录成功并拿到 HttpOnly Cookie', Boolean(cookie) && login.json?.data?.user?.username === adminUser);
-    expect('登录响应不回显密码或密钥', !JSON.stringify(login.json || {}).includes(adminPass) && !JSON.stringify(login.json || {}).includes(env.DEEPSEEK_API_KEY || '__never__'));
+    if (!devLoginEnabled) {
+      console.error('来报已启用 EADAF 单点登录，自动冒烟需在本机 ALLOW_DEV_LOGIN=1（127.0.0.1/localhost）环境下运行。');
+      process.exit(2);
+    }
+    const login = await call('POST', '/api/auth/dev-login', { body: {}, expectStatus: 200 });
+    expect('本地 dev-login 成功并拿到 HttpOnly Cookie', Boolean(cookie) && Boolean(login.json?.data?.user?.username));
+    expect(
+      'dev-login 响应不回显密钥',
+      !JSON.stringify(login.json || {}).includes(env.DEEPSEEK_API_KEY || '__never__') &&
+        !JSON.stringify(login.json || {}).includes(env.EADAF_APP_SECRET || '__never__'),
+    );
     const me = await call('GET', '/api/auth/me');
     expect('已登录会话有效', me.json?.data?.authenticated === true && me.json?.data?.user?.role === 'admin');
   }

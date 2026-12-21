@@ -6,6 +6,7 @@
   "description": "飞书 AI 虚拟项目经理 — 基于 EADAF 的 Web 管理后台与后续机器人服务",
   "scripts": {
     "setup:eadaf": "node scripts/setup-eadaf.mjs",
+    "setup:sso": "node scripts/configure-eadaf-sso.mjs",
     "demo:seed": "node --env-file=.env scripts/seed-demo.mjs",
     "demo:clean": "node --env-file=.env scripts/clean-demo.mjs",
     "dev": "concurrently -k -n API,WEB -c blue,magenta \"tsx watch server/index.ts\" \"vite\"",

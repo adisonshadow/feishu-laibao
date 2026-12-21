@@ -83,5 +83,5 @@ if (-not $ok) {
 }
 
 Write-Host "✅ Web 管理后台已启动：$BaseUrl"
-Write-Host '   管理员用户名与初始密码在本机 .env（ADMIN_USERNAME / ADMIN_PASSWORD）。'
+Write-Host '   登录方式：EADAF 单点登录（浏览器打开后点击“使用 EADAF 账号登录”；本机调试可用 /auth/dev-login，需 ALLOW_DEV_LOGIN=1）。'
 Write-Host '   日志：logs/server.out.log；停止：.\stop.cmd'

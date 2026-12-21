@@ -1903,6 +1903,102 @@ export async function recentConversationMessages(conversationKey: string, limit 
     .slice(-Math.max(1, limit));
 }
 
+export interface CreateChatTaskInput {
+  groupId: string;
+  chatId: string;
+  groupName: string;
+  projectName: string;
+  title: string;
+  description?: string;
+  ownerOpenId?: string;
+  ownerName?: string;
+  priority?: string;
+  startAt?: string | null;
+  dueAt?: string | null;
+  sourceRef?: string;
+  sourceExcerpt?: string;
+  createdByOpenId?: string;
+  createdByName?: string;
+}
+
+/** 群内 @ 来报 创建任务：服务端约束字段默认值 + 任务编号生成 + EADAF 写入 + 审计。 */
+export async function createChatTask(input: CreateChatTaskInput): Promise<{ task: TaskItem; row: EadafRow }> {
+  const now = nowIso();
+  const title = String(input.title || '').trim().slice(0, 500);
+  if (!title) throw badRequest('任务标题不能为空');
+  const priority = ['urgent', 'high', 'medium', 'low'].includes(String(input.priority || ''))
+    ? String(input.priority)
+    : 'medium';
+  const prefix = `T-${formatLocalDateTime(now, TIMEZONE, 'YYYYMMDD')}-`;
+  let maxSeq = 0;
+  try {
+    const existing = await eadaf.findAll('taskFind');
+    for (const row of existing) {
+      const no = s(row.taskNo);
+      if (!no.startsWith(prefix)) continue;
+      const seq = Number(no.slice(prefix.length));
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  } catch {
+    /* 读冲突时退化为随机后缀 */
+  }
+  let taskNo = `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
+  // 极小概率编号冲突（并发创建）时再顺延。
+  for (let i = 0; i < 5; i += 1) {
+    const clash = await eadaf.findOne('taskFind', { taskNo });
+    if (!clash) break;
+    maxSeq += 1;
+    taskNo = `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
+  }
+  const dueAt = input.dueAt && Number.isFinite(new Date(input.dueAt).getTime()) ? new Date(input.dueAt).toISOString() : undefined;
+  const startAt = input.startAt && Number.isFinite(new Date(input.startAt).getTime()) ? new Date(input.startAt).toISOString() : undefined;
+  const fields: Record<string, unknown> = {
+    taskNo,
+    groupId: input.groupId,
+    chatId: input.chatId,
+    title,
+    description: String(input.description || '').slice(0, 4000),
+    ownerOpenId: String(input.ownerOpenId || ''),
+    ownerName: String(input.ownerName || ''),
+    status: 'todo',
+    priority,
+    progress: 0,
+    sourceType: 'chat',
+    sourceRef: String(input.sourceRef || '').slice(0, 255),
+    sourceExcerpt: String(input.sourceExcerpt || title).slice(0, 500),
+    createdByType: 'ai',
+    createdByOpenId: String(input.createdByOpenId || ''),
+    createdByName: String(input.createdByName || '来报'),
+    reminderStage: 'none',
+    archiveStatus: 'none',
+    tagsJson: packJsonList([]),
+    lastModifiedAt: now,
+    updatedBy: 'ai_pm',
+  };
+  if (dueAt) fields.dueAt = dueAt;
+  if (startAt) fields.startAt = startAt;
+  const row = await eadaf.insert('taskInsert', fields);
+  await eadaf.update('groupUpdate', input.groupId, { lastActivityAt: now }).catch(() => undefined);
+  const configRow = await ensureConfigRow();
+  const rules = rulesFromConfigRow(configRow);
+  const lookup = new Map<string, GroupLookup>([
+    [input.groupId, { name: input.groupName, projectName: input.projectName, chatId: input.chatId }],
+  ]);
+  const task = mapTask(row, lookup, rules, new Date());
+  await recordAudit({
+    actorName: input.createdByName || '来报',
+    actorType: 'bot',
+    action: 'task.create',
+    targetType: 'task',
+    targetId: s(row.id),
+    targetLabel: `${taskNo} ${title}`.slice(0, 120),
+    summary: `群内 @ 来报 创建任务 ${taskNo}`,
+    detail: { taskNo, ownerName: input.ownerName || '', dueAt: dueAt || null, priority, sourceRef: input.sourceRef || '' },
+    ip: 'feishu-event',
+  }).catch(() => undefined);
+  return { task, row };
+}
+
 export function getAppMeta(now = new Date()): {
   appName: string;
   appCode: string;
@@ -1923,10 +2019,6 @@ export function getAppMeta(now = new Date()): {
     archiveDir: path.relative(ROOT_DIR, ENV.archiveDir).split(path.sep).join('/') || 'data/archives',
     serverTime: now.toISOString(),
   };
-}
-
-export function getEnvForAuth(): { username: string; password: string; displayName: string } {
-  return { ...ENV.admin };
 }
 
 // 供测试/后续阶段使用

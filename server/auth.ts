@@ -1,15 +1,22 @@
 import type { NextFunction, Request, Response } from 'express';
-import { randomToken, safeEqualText } from './crypto';
+import { randomToken } from './crypto';
 import { readEnv } from './env';
 import { HttpError } from './errors';
-import { logger } from './logger';
 
 export const SESSION_COOKIE = 'fspm_session';
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const LOGIN_STATE_COOKIE = 'fspm_login_state';
+export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const LOGIN_STATE_TTL_MS = 10 * 60 * 1000;
 
-interface SessionRecord {
+export interface SessionProfile {
   username: string;
   displayName: string;
+  eadafUserId?: string;
+  roleCodes?: string[];
+  authSource?: 'eadaf' | 'dev';
+}
+
+interface SessionRecord extends SessionProfile {
   expiresAt: number;
 }
 
@@ -25,11 +32,19 @@ function pruneSessions(now = Date.now()): void {
 const cleanupTimer = setInterval(() => pruneSessions(), 10 * 60 * 1000);
 cleanupTimer.unref?.();
 
-export function createSession(username: string, displayName: string): { token: string; expiresAt: number } {
+/** 建立 BFF 会话（仅保存 EADAF 返回的用户资料，不保存 EADAF 密码/令牌）。 */
+export function createSession(profile: SessionProfile): { token: string; expiresAt: number } {
   pruneSessions();
   const token = randomToken(32);
   const expiresAt = Date.now() + SESSION_TTL_MS;
-  sessions.set(token, { username, displayName, expiresAt });
+  sessions.set(token, {
+    username: profile.username,
+    displayName: profile.displayName,
+    ...(profile.eadafUserId ? { eadafUserId: profile.eadafUserId } : {}),
+    roleCodes: profile.roleCodes || [],
+    authSource: profile.authSource || 'eadaf',
+    expiresAt,
+  });
   return { token, expiresAt };
 }
 
@@ -61,10 +76,30 @@ export function cookieOptions(req: Request) {
   };
 }
 
+/** 登录握手（PKCE state）Cookie 选项：短 TTL；与会话 Cookie 分开。 */
+export function loginStateCookieOptions(req: Request) {
+  const env = readEnv();
+  const secure = env.appBaseUrl.startsWith('https://') || req.secure;
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure,
+    path: '/',
+    maxAge: LOGIN_STATE_TTL_MS,
+  };
+}
+
 export function attachAuth(req: Request, _res: Response, next: NextFunction): void {
   const record = readSession(req);
   if (record) {
-    req.auth = { username: record.username, displayName: record.displayName, expiresAt: record.expiresAt };
+    req.auth = {
+      username: record.username,
+      displayName: record.displayName,
+      eadafUserId: record.eadafUserId || '',
+      roleCodes: record.roleCodes || [],
+      authSource: record.authSource || 'eadaf',
+      expiresAt: record.expiresAt,
+    };
   }
   next();
 }
@@ -94,47 +129,4 @@ export function requireFetchHeader(req: Request, _res: Response, next: NextFunct
     return;
   }
   next();
-}
-
-export function verifyAdminCredentials(username: string, password: string): boolean {
-  const env = readEnv();
-  if (!env.admin.password) return false;
-  return safeEqualText(username, env.admin.username) && safeEqualText(password, env.admin.password);
-}
-
-interface LoginAttempt {
-  failures: number;
-  windowStart: number;
-}
-
-const loginAttempts = new Map<string, LoginAttempt>();
-const LOGIN_WINDOW_MS = 10 * 60 * 1000;
-const LOGIN_MAX_FAILURES = 8;
-
-export function checkLoginRateLimit(ip: string): void {
-  const now = Date.now();
-  const record = loginAttempts.get(ip);
-  if (record && now - record.windowStart > LOGIN_WINDOW_MS) {
-    loginAttempts.delete(ip);
-    return;
-  }
-  if (record && record.failures >= LOGIN_MAX_FAILURES) {
-    const waitMinutes = Math.ceil((LOGIN_WINDOW_MS - (now - record.windowStart)) / 60_000);
-    throw new HttpError(429, 'TOO_MANY_ATTEMPTS', `尝试次数过多，请在 ${waitMinutes} 分钟后重试`);
-  }
-}
-
-export function recordLoginFailure(ip: string): void {
-  const now = Date.now();
-  const record = loginAttempts.get(ip);
-  if (!record || now - record.windowStart > LOGIN_WINDOW_MS) {
-    loginAttempts.set(ip, { failures: 1, windowStart: now });
-  } else {
-    record.failures += 1;
-  }
-  logger.warn('管理员登录失败', { ip });
-}
-
-export function clearLoginFailures(ip: string): void {
-  loginAttempts.delete(ip);
 }

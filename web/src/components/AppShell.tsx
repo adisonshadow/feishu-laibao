@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { App, Drawer } from 'antd';
 import {
   AppstoreOutlined,
@@ -158,7 +158,6 @@ function SidebarContent({
 
 export function AppShell() {
   const location = useLocation();
-  const navigate = useNavigate();
   const { logout } = useAuth();
   const { message } = App.useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -230,18 +229,11 @@ export function AppShell() {
   const handleLogout = async () => {
     setLoggingOut(true);
     setLogoutError(null);
-    try {
-      await logout();
-      setLogoutOpen(false);
-      message.success('已安全退出');
-    } catch (error) {
-      // 即使退出接口异常，本地登录态也已清理；仍回到登录页避免停留在受保护页面。
-      setLogoutOpen(false);
-      message.warning(errorMessage(error, '已清除本地会话'));
-    } finally {
-      setLoggingOut(false);
-      navigate('/login', { replace: true, state: { loggedOut: true } });
-    }
+    setLogoutOpen(false);
+    // logout() 清本地会话 → 跳 EADAF 单点登出中转 → 回 /login?logged_out=1；
+    // 若退出接口不可用，会退回本地登录页，避免停留受保护页面。
+    await logout();
+    setLoggingOut(false);
   };
 
   return (
@@ -317,7 +309,7 @@ export function AppShell() {
       <ConfirmModal
         open={logoutOpen}
         title="退出登录？"
-        description="退出后需要重新输入管理员账号与密码才能进入来报工作台。"
+        description="退出后将同时退出 EADAF 单点登录，需要重新使用 EADAF 账号登录来报工作台。"
         confirmText="退出登录"
         cancelText="继续工作"
         loading={loggingOut}

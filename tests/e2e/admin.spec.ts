@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * 最小官方 E2E 冒烟：真实登录 → 总览 → 群组/任务/存档/自动化/配置只读 → 404。
+ * 最小官方 E2E 冒烟（EADAF SSO 版）：
+ * - 登录守卫 + 点击「使用 EADAF 账号登录」→ 跳转 EADAF 授权页（可对公网运行，无需凭据）；
+ * - 本地 ALLOW_DEV_LOGIN=1 时用 /auth/dev-login 跳过 SSO，走查总览/群组/任务/存档/历史对话/自动化/配置/404。
  * 更完整的视觉/边界/故障注入/配置保存与恢复由 QA 报告与 .state/qa 脚本覆盖（不随仓库交付）。
- * 运行：pnpm demo:seed（如需演示数据）→ pnpm test:e2e。
+ * 运行：本机 `pnpm test:e2e`（需要 .env ALLOW_DEV_LOGIN=1）；公网只跑登录入口用例（另一条自动跳过）。
  */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -21,13 +23,10 @@ for (const raw of fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split(/\r?\n/
   ENV[line.slice(0, i).trim()] = value;
 }
 
-const ADMIN_USER = ENV.ADMIN_USERNAME || 'admin';
-const ADMIN_PASSWORD = ENV.ADMIN_PASSWORD;
 const DEEPSEEK_KEY = ENV.DEEPSEEK_API_KEY || '';
-
-if (!ADMIN_PASSWORD) {
-  throw new Error('缺少 .env 的 ADMIN_PASSWORD，无法运行 E2E。请先完成 pnpm setup:eadaf。');
-}
+const BASE_URL = (process.env.E2E_BASE_URL || 'http://127.0.0.1:6099').replace(/\/+$/, '');
+const IS_LOOPBACK = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(BASE_URL);
+const CAN_DEV_LOGIN = ENV.ALLOW_DEV_LOGIN === '1' && ENV.NODE_ENV !== 'production' ? true : ENV.ALLOW_DEV_LOGIN === '1' && IS_LOOPBACK;
 
 function maskSecret(value: string): string {
   if (!value) return '';
@@ -35,55 +34,45 @@ function maskSecret(value: string): string {
 }
 
 async function login(page: Page): Promise<void> {
-  await page.goto('/login', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('heading', { name: '欢迎回来' }).waitFor({ timeout: 15_000 });
-  await page.getByLabel('管理员账号').fill(ADMIN_USER);
-  await page.getByLabel('登录密码').fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: /进入来报工作台/ }).click();
-  await expect(page).not.toHaveURL(/\/login/);
+  // 生产只走 EADAF SSO；自动化用本地 dev-login 跳过 EADAF 登录页（仅 127.0.0.1/localhost 生效）。
+  await page.goto('/auth/dev-login?redirect=/', { waitUntil: 'domcontentloaded' });
   await page.locator('.app-sidebar').waitFor({ timeout: 15_000 });
 }
 
 test.describe.configure({ mode: 'serial' });
 
-test('登录守卫、错误口令、登录与登出', async ({ page }) => {
+test('登录守卫与 EADAF 单点登录入口', async ({ page }) => {
   // 未登录访问受保护页 → /login?redirect=...
   await page.goto('/archives', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/login\?redirect=%2Farchives/);
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '使用 EADAF 账号登录' })).toBeVisible();
   const loginText = await page.locator('body').innerText();
   expect(loginText).toContain('来报');
   expect(loginText).toContain('飞书 AI 虚拟项目经理');
-  expect(loginText).not.toContain(ADMIN_PASSWORD);
+  expect(loginText).toContain('EADAF 单点登录');
+  // 已移除本地账号/密码登录表单
+  expect(await page.locator('input[type="password"]').count()).toBe(0);
+  expect(await page.locator('#login-username').count()).toBe(0);
 
-  // 错误口令 → 可读错误，不泄露技术细节
-  await page.getByLabel('管理员账号').fill(ADMIN_USER);
-  await page.getByLabel('登录密码').fill('wrong-e2e-password');
-  await page.getByRole('button', { name: /进入来报工作台/ }).click();
-  const alert = page.getByRole('alert');
-  await expect(alert).toBeVisible({ timeout: 10_000 });
-  await expect(alert).toContainText('账号或密码不正确');
-  await expect(alert).not.toContainText(/INVALID_CREDENTIALS|stack|EADAF/i);
-
-  // 正确口令 → 回到原目标页
-  await page.getByLabel('登录密码').fill(ADMIN_PASSWORD);
-  await page.getByLabel('登录密码').press('Enter');
-  await expect(page).toHaveURL(/\/archives$/, { timeout: 15_000 });
-  await expect(page.getByRole('heading', { level: 1, name: '历史任务存档' })).toBeVisible();
-  const html = await page.content();
-  expect(html).not.toContain(ADMIN_PASSWORD);
-  if (DEEPSEEK_KEY) expect(html).not.toContain(DEEPSEEK_KEY);
-
-  // 登出 → 回登录页
-  await page.locator('.app-sidebar [aria-label="退出登录"]').click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: '退出登录', exact: true }).click();
-  await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  // 点击「使用 EADAF 账号登录」→ 离开来报，进入 EADAF 授权 / 登录页
+  const ssoLink = page.getByRole('link', { name: /使用 EADAF 账号登录/ });
+  await expect(ssoLink).toBeVisible();
+  const href = await ssoLink.getAttribute('href');
+  expect(href).toContain('/auth/login?redirect=');
+  await ssoLink.click();
+  await page.waitForURL(/eadaf\.jiayuanzhizao\.com\/(oauth\/authorize|auth\/login)/, { timeout: 25_000 });
+  const target = new URL(page.url());
+  expect(target.hostname).toBe('eadaf.jiayuanzhizao.com');
+  if (target.pathname.startsWith('/oauth/authorize')) {
+    expect(target.searchParams.get('client_id')).toBeTruthy();
+    expect(target.searchParams.get('response_type')).toBe('code');
+    expect(target.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(target.searchParams.get('redirect_uri')).toContain('/auth/callback');
+  }
 });
 
-test('总览与核心页面只读走查（群组/任务/存档/自动化/配置/404）', async ({ page }) => {
+test('总览与核心页面只读走查（本地 dev-login；公网 EADAF SSO 需人工登录后验证）', async ({ page }) => {
+  test.skip(!CAN_DEV_LOGIN, '公网生产使用 EADAF SSO，自动化只读走查仅在本机 ALLOW_DEV_LOGIN=1 运行');
   await login(page);
 
   // 总览

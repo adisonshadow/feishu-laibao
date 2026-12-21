@@ -76,7 +76,6 @@ export interface AppEnv {
   };
   admin: {
     username: string;
-    password: string;
     displayName: string;
   };
   sessionSecret: string;
@@ -84,6 +83,18 @@ export interface AppEnv {
   archiveDir: string;
   /** 是否在本进程启动飞书长连接（同一应用多实例时只有随机一个会收到事件；本地开发应设 false）。 */
   feishuWsEnabled: boolean;
+  /** EADAF 单点登录（OAuth2 授权码 + PKCE）。使用 EADAF_APP_ID / EADAF_APP_SECRET 作为 client 凭据。 */
+  sso: {
+    enabled: boolean;
+    frontendUrl: string;
+    redirectUri: string;
+    appId: string;
+    appSecret: string;
+    /** 仅本地/开发：允许免 SSO 的 dev-login（生产公网域名下强制关闭）。 */
+    devLoginEnabled: boolean;
+    /** 可选：只允许拥有这些 EADAF 角色码的用户登录；为空表示所有能通过 EADAF 应用授权的用户均可。 */
+    allowedRoleCodes: string[];
+  };
   defaults: {
     botName: string;
     modelName: string;
@@ -98,9 +109,13 @@ export function readEnv(): AppEnv {
   const appId = str('EADAF_APP_ID');
   const appSecret = str('EADAF_APP_SECRET');
   const archiveDirRaw = str('ARCHIVE_DIR', './data/archives');
+  const nodeEnv = str('NODE_ENV', 'development');
+  const loopbackOrigin = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(appBaseUrl);
+  const ssoFrontendUrl = str('EADAF_FRONTEND', eadafBaseUrl).replace(/\/+$/, '');
+  const ssoRedirectUri = str('SSO_REDIRECT_URI', `${appBaseUrl}/auth/callback`);
   return {
-    nodeEnv: str('NODE_ENV', 'development'),
-    isProduction: str('NODE_ENV', 'development') === 'production',
+    nodeEnv,
+    isProduction: nodeEnv === 'production',
     host: str('HOST', '127.0.0.1'),
     port: int('PORT', 6099),
     appBaseUrl,
@@ -114,13 +129,25 @@ export function readEnv(): AppEnv {
     },
     admin: {
       username: str('ADMIN_USERNAME', 'admin'),
-      password: str('ADMIN_PASSWORD'),
       displayName: str('ADMIN_DISPLAY_NAME', '平台管理员'),
     },
     sessionSecret: str('SESSION_SECRET'),
     configEncryptionKey: str('CONFIG_ENCRYPTION_KEY'),
     archiveDir: path.isAbsolute(archiveDirRaw) ? archiveDirRaw : path.resolve(ROOT_DIR, archiveDirRaw),
     feishuWsEnabled: bool('FEISHU_WS_ENABLED', true),
+    sso: {
+      enabled: Boolean(appId && appSecret && ssoFrontendUrl && ssoRedirectUri),
+      frontendUrl: ssoFrontendUrl,
+      redirectUri: ssoRedirectUri,
+      appId,
+      appSecret,
+      // 生产公网（非本机回环）即使误设 ALLOW_DEV_LOGIN 也不会启用；本地 127.0.0.1 / localhost 可用于无 SSO 调试。
+      devLoginEnabled: bool('ALLOW_DEV_LOGIN', false) && (!(nodeEnv === 'production') || loopbackOrigin),
+      allowedRoleCodes: str('SSO_ALLOWED_ROLE_CODES')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    },
     defaults: {
       botName: str('DEFAULT_BOT_NAME', 'AI 项目经理'),
       modelName: str('DEFAULT_MODEL_NAME', 'deepseek-chat'),
@@ -132,8 +159,6 @@ export function readEnv(): AppEnv {
 
 export function assertRuntimeSecrets(env: AppEnv): void {
   const missing: string[] = [];
-  if (!env.admin.password) missing.push('ADMIN_PASSWORD');
-  if (!env.sessionSecret) missing.push('SESSION_SECRET');
   if (!env.configEncryptionKey) missing.push('CONFIG_ENCRYPTION_KEY');
   if (missing.length) {
     throw new Error(`缺少必要环境变量：${missing.join(', ')}。请先运行 pnpm setup:eadaf 或按 .env.example 配置。`);

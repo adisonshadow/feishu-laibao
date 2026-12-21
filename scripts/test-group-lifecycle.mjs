@@ -18,7 +18,7 @@ for (const raw of fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split(/\r?\n/
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
   env[line.slice(0, i).trim()] = v;
 }
-const base = (env.APP_BASE_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '');
+const base = (env.APP_BASE_URL || 'http://127.0.0.1:6099').replace(/\/+$/, '');
 const results = [];
 function expect(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail });
@@ -57,8 +57,11 @@ async function auditIds() {
 }
 
 try {
-  const login = await call('POST', '/api/auth/login', { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD });
-  expect('管理员登录', login.status === 200);
+  if (String(env.ALLOW_DEV_LOGIN || '').toLowerCase() !== '1' && String(env.ALLOW_DEV_LOGIN || '').toLowerCase() !== 'true') {
+    throw new Error('来报已启用 EADAF 单点登录；本自动测试需在本机 ALLOW_DEV_LOGIN=1 环境运行');
+  }
+  const login = await call('POST', '/api/auth/dev-login', {});
+  expect('本地 dev-login 登录', login.status === 200);
   auditBefore = await auditIds();
 
   const create = await call('POST', '/api/admin/groups', {

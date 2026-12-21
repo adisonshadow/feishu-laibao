@@ -1,24 +1,16 @@
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { App } from 'antd';
+import { useEffect } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import {
-  ApiOutlined,
   ArrowRightOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
   ExclamationCircleFilled,
-  EyeInvisibleOutlined,
-  EyeOutlined,
-  LockOutlined,
   MessageOutlined,
   SafetyCertificateOutlined,
   ThunderboltOutlined,
-  UserOutlined,
 } from '@ant-design/icons';
 import { useAuth, AuthSplash } from '@/auth';
 import { BrandMark, BrandWordmark } from '@/components/BrandMark';
-import { ApiError, toApiError } from '@/api';
 import { sanitizeRedirect } from '@/utils/misc';
 import { formatTodayLine } from '@/utils/time';
 
@@ -43,33 +35,25 @@ const VALUE_POINTS = [
   },
 ];
 
-function loginErrorMessage(error: ApiError): string {
-  if (error.isNetwork || error.code === 'NETWORK_ERROR') {
-    return '无法连接到管理服务，请确认服务正在运行或检查网络后重试。';
-  }
-  if (error.code === 'INVALID_CREDENTIALS') return '账号或密码不正确，请重新输入。';
-  if (error.code === 'TOO_MANY_ATTEMPTS') return error.message || '尝试次数过多，请稍后再试。';
-  if (error.code === 'VALIDATION_ERROR') return error.message || '请填写管理员账号与密码。';
-  return error.message || '登录失败，请稍后重试。';
-}
+/** EADAF SSO 回调错误码 → 可读提示（见 server/sso.ts）。 */
+const AUTH_ERRORS: Record<string, string> = {
+  sso_not_configured: '来报尚未完成 EADAF 单点登录配置，请联系系统管理员。',
+  state_invalid: '登录请求已过期，请重新点击“使用 EADAF 账号登录”。',
+  state_mismatch: '登录校验失败，请重新登录。',
+  missing_code: '没有收到 EADAF 授权码，请重新登录。',
+  access_denied: '你已取消 EADAF 授权，请重新登录。',
+  exchange_failed: 'EADAF 登录换票失败，请重试或联系管理员。',
+  profile_failed: '读取 EADAF 用户资料失败，请稍后重试。',
+  forbidden: '当前 EADAF 账号没有来报访问权限，请联系管理员。',
+  password_change_required: '请先在 EADAF 修改初始密码，再回来使用单点登录。',
+};
 
 export function LoginPage() {
-  const { status, login } = useAuth();
-  const { message } = App.useApp();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { status } = useAuth();
   const [searchParams] = useSearchParams();
   const redirect = sanitizeRedirect(searchParams.get('redirect'));
-
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
-  const [touched, setTouched] = useState(false);
-
-  const loggedOut = Boolean((location.state as { loggedOut?: boolean } | null)?.loggedOut);
+  const authErrorCode = searchParams.get('auth_error') || '';
+  const loggedOut = searchParams.get('logged_out') === '1';
 
   useEffect(() => {
     document.title = '登录 · 来报';
@@ -78,30 +62,8 @@ export function LoginPage() {
   if (status === 'loading') return <AuthSplash />;
   if (status === 'authenticated') return <Navigate to={redirect} replace />;
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (submitting) return;
-    setTouched(true);
-    setError(null);
-
-    const nextFieldErrors: { username?: string; password?: string } = {};
-    if (!username.trim()) nextFieldErrors.username = '请输入管理员账号';
-    if (!password) nextFieldErrors.password = '请输入管理员密码';
-    setFieldErrors(nextFieldErrors);
-    if (nextFieldErrors.username || nextFieldErrors.password) return;
-
-    setSubmitting(true);
-    try {
-      await login(username.trim(), password);
-      message.success('登录成功，欢迎回到来报工作台');
-      navigate(redirect, { replace: true });
-    } catch (err) {
-      setError(loginErrorMessage(toApiError(err)));
-      setPassword('');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const error = authErrorCode ? AUTH_ERRORS[authErrorCode] || '登录失败，请稍后重试或联系管理员。' : null;
+  const loginHref = `/auth/login?redirect=${encodeURIComponent(redirect)}`;
 
   return (
     <div className="login">
@@ -181,10 +143,10 @@ export function LoginPage() {
         </div>
       </section>
 
-      <section className="login-panel" aria-label="管理员登录">
+      <section className="login-panel" aria-label="EADAF 单点登录">
         <div className="login-panel__top">
           <span className="login-panel__badge">
-            <LockOutlined aria-hidden="true" /> 管理员安全入口
+            <SafetyCertificateOutlined aria-hidden="true" /> EADAF 统一身份认证
           </span>
           <span className="login-panel__date">{formatTodayLine()}</span>
         </div>
@@ -201,16 +163,16 @@ export function LoginPage() {
           <div className="login-card__heading">
             <div className="eyebrow">
               <span className="eyebrow__mark" aria-hidden="true" />
-              ADMIN ACCESS
+              EADAF SINGLE SIGN-ON
             </div>
-            <h2>欢迎回来</h2>
-            <p>登录后可管理项目群、查看任务与归档、配置模型与飞书应用。</p>
+            <h2>使用 EADAF 账号登录</h2>
+            <p>来报管理后台已接入 EADAF 单点登录，不再使用独立账号与密码。点击下方按钮将跳转到 EADAF 完成统一身份认证。</p>
           </div>
 
           {loggedOut && !error ? (
             <div className="login-notice login-notice--ok" role="status">
               <CheckCircleFilled aria-hidden="true" />
-              <span>你已安全退出。请重新输入管理员账号与密码进入控制台。</span>
+              <span>你已安全退出。请重新使用 EADAF 账号单点登录进入来报工作台。</span>
             </div>
           ) : null}
 
@@ -221,104 +183,16 @@ export function LoginPage() {
             </div>
           ) : null}
 
-          <form className="login-form" onSubmit={(event) => void handleSubmit(event)} noValidate>
-            <div className="login-field">
-              <label htmlFor="login-username">管理员账号</label>
-              <div className={`login-input${touched && fieldErrors.username ? ' has-error' : ''}`}>
-                <span className="login-input__icon" aria-hidden="true">
-                  <UserOutlined />
-                </span>
-                <input
-                  id="login-username"
-                  name="username"
-                  type="text"
-                  value={username}
-                  onChange={(event) => {
-                    setUsername(event.target.value);
-                    if (fieldErrors.username) setFieldErrors((prev) => ({ ...prev, username: undefined }));
-                    if (error) setError(null);
-                  }}
-                  placeholder="admin"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  autoFocus
-                  disabled={submitting}
-                  aria-invalid={Boolean(touched && fieldErrors.username)}
-                  aria-describedby={touched && fieldErrors.username ? 'login-username-error' : undefined}
-                />
-              </div>
-              {touched && fieldErrors.username ? (
-                <div className="login-field__error" id="login-username-error">
-                  {fieldErrors.username}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="login-field">
-              <div className="login-field__label-row">
-                <label htmlFor="login-password">登录密码</label>
-                <span className="login-field__hint">由部署环境配置</span>
-              </div>
-              <div className={`login-input${touched && fieldErrors.password ? ' has-error' : ''}`}>
-                <span className="login-input__icon" aria-hidden="true">
-                  <LockOutlined />
-                </span>
-                <input
-                  id="login-password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                    if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
-                    if (error) setError(null);
-                  }}
-                  placeholder="请输入管理员密码"
-                  autoComplete="current-password"
-                  disabled={submitting}
-                  aria-invalid={Boolean(touched && fieldErrors.password)}
-                  aria-describedby={touched && fieldErrors.password ? 'login-password-error' : undefined}
-                />
-                <button
-                  type="button"
-                  className="login-input__toggle"
-                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  disabled={submitting}
-                  tabIndex={0}
-                >
-                  {showPassword ? <EyeOutlined /> : <EyeInvisibleOutlined />}
-                </button>
-              </div>
-              {touched && fieldErrors.password ? (
-                <div className="login-field__error" id="login-password-error">
-                  {fieldErrors.password}
-                </div>
-              ) : null}
-            </div>
-
-            <button type="submit" className="login-submit" disabled={submitting}>
-              {submitting ? (
-                <>
-                  <span className="login-submit__spinner" aria-hidden="true" />
-                  正在验证身份…
-                </>
-              ) : (
-                <>
-                  进入来报工作台
-                  <ArrowRightOutlined aria-hidden="true" />
-                </>
-              )}
-            </button>
-          </form>
+          <a className="login-submit" href={loginHref} style={{ textDecoration: 'none' }}>
+            使用 EADAF 账号登录
+            <ArrowRightOutlined aria-hidden="true" />
+          </a>
 
           <div className="login-security">
             <SafetyCertificateOutlined aria-hidden="true" />
             <p>
-              登录态通过 <strong>HttpOnly Cookie</strong> 保护，不在浏览器本地存储账号或密钥。
-              管理员账号与密码由部署环境配置，如遗忘请联系系统管理员。
+              登录由 <strong>EADAF 统一身份认证</strong> 完成，来报不保存你的 EADAF 密码；浏览器只持有 <strong>HttpOnly 会话 Cookie</strong>。
+              首次登录或密码被管理员重置时，请先在 EADAF 修改初始密码，再回来登录。
             </p>
           </div>
         </div>

@@ -5,20 +5,7 @@ import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { ZodError } from 'zod';
 import { APP_FULL_NAME, APP_VERSION } from '../shared/constants';
-import {
-  SESSION_COOKIE,
-  attachAuth,
-  checkLoginRateLimit,
-  clearLoginFailures,
-  cookieOptions,
-  createSession,
-  destroySession,
-  readSession,
-  recordLoginFailure,
-  requireAuth,
-  requireFetchHeader,
-  verifyAdminCredentials,
-} from './auth';
+import { attachAuth, requireAuth, requireFetchHeader } from './auth';
 import { EadafError } from './eadaf';
 import { HttpError } from './errors';
 import { ROOT_DIR, readEnv } from './env';
@@ -32,7 +19,6 @@ import {
   conversationMessagesQuerySchema,
   groupCreateSchema,
   groupUpdateSchema,
-  loginSchema,
   pingGroupSchema,
   runsQuerySchema,
   taskListQuerySchema,
@@ -43,7 +29,6 @@ import {
   createGroup,
   ensureConfigRow,
   exportArchivesCsv,
-  getAppMeta,
   getArchiveDetail,
   getAutomation,
   getConfigResponse,
@@ -68,6 +53,7 @@ import {
   updateGroup,
 } from './store';
 import { getBotConnectionInfo, refreshBotConnection } from './bot';
+import { registerAuthRoutes } from './sso';
 
 function clientIp(req: Request): string {
   return String(req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -137,53 +123,9 @@ export function createApp() {
     });
   });
 
-  app.get('/api/auth/me', (req, res) => {
-    res.json({
-      data: {
-        authenticated: Boolean(req.auth),
-        ...(req.auth ? { user: { username: req.auth.username, displayName: req.auth.displayName, role: 'admin' } } : {}),
-        meta: getAppMeta(),
-      },
-    });
-  });
-
-  app.post('/api/auth/login', (req, res) => {
-    const input = loginSchema.parse(req.body);
-    const ip = clientIp(req) || 'unknown';
-    checkLoginRateLimit(ip);
-    if (!verifyAdminCredentials(input.username, input.password)) {
-      recordLoginFailure(ip);
-      throw new HttpError(401, 'INVALID_CREDENTIALS', '用户名或密码错误');
-    }
-    clearLoginFailures(ip);
-    const existing = readSession(req);
-    if (existing) destroySession(req.cookies?.[SESSION_COOKIE]);
-    const session = createSession(env.admin.username, env.admin.displayName);
-    res.cookie(SESSION_COOKIE, session.token, cookieOptions(req));
-    recordAudit({
-      actorName: env.admin.username,
-      action: 'auth.login',
-      targetType: 'session',
-      targetLabel: '管理后台',
-      summary: '管理员登录',
-      ip,
-    }).catch(() => undefined);
-    res.json({
-      data: {
-        user: { username: env.admin.username, displayName: env.admin.displayName, role: 'admin' },
-        meta: getAppMeta(),
-      },
-    });
-  });
-
-  app.post('/api/auth/logout', (req, res) => {
-    const token = req.cookies?.[SESSION_COOKIE];
-    if (token) destroySession(token);
-    const envNow = readEnv();
-    const secure = envNow.appBaseUrl.startsWith('https://') || req.secure;
-    res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'lax', secure, path: '/' });
-    res.json({ data: { ok: true } });
-  });
+  // EADAF 单点登录（OAuth2 授权码 + PKCE）与 BFF 会话路由：
+  // GET /auth/login、GET /auth/callback、GET /auth/dev-login（仅本地）、/api/auth/me、/api/auth/logout 等。
+  registerAuthRoutes(app);
 
   // ---------------- 需登录 ----------------
   app.use('/api/admin', requireAuth);

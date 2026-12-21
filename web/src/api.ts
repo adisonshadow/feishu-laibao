@@ -213,16 +213,8 @@ export interface ConversationMessageQuery {
 /* 认证                                                                         */
 /* -------------------------------------------------------------------------- */
 
-export async function loginApi(input: { username: string; password: string }): Promise<{ user: AuthUser; meta: AppMeta }> {
-  return apiRequest<{ user: AuthUser; meta: AppMeta }>('/api/auth/login', {
-    method: 'POST',
-    body: input,
-    skipAuthRedirect: true,
-  });
-}
-
-export async function logoutApi(): Promise<{ ok: boolean }> {
-  return apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+export async function logoutApi(): Promise<{ ok: boolean; logoutUrl?: string }> {
+  return apiRequest<{ ok: boolean; logoutUrl?: string }>('/api/auth/logout', { method: 'POST' });
 }
 
 export async function getMe(): Promise<AuthMeResponse> {

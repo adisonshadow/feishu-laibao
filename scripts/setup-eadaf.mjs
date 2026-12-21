@@ -80,15 +80,14 @@ function ensureLocalSecrets() {
   const updates = {};
   if (!process.env.ADMIN_USERNAME) updates.ADMIN_USERNAME = 'admin';
   if (!process.env.ADMIN_DISPLAY_NAME) updates.ADMIN_DISPLAY_NAME = '平台管理员';
-  if (!process.env.ADMIN_PASSWORD) {
-    updates.ADMIN_PASSWORD = `Fspm-${crypto.randomBytes(9).toString('base64url')}`;
-  }
   if (!process.env.SESSION_SECRET) updates.SESSION_SECRET = crypto.randomBytes(48).toString('hex');
   if (!process.env.CONFIG_ENCRYPTION_KEY) updates.CONFIG_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
-  if (!process.env.APP_BASE_URL) updates.APP_BASE_URL = 'http://127.0.0.1:8787';
-  if (!process.env.PORT) updates.PORT = '8787';
+  if (!process.env.APP_BASE_URL) updates.APP_BASE_URL = 'http://127.0.0.1:6099';
+  if (!process.env.PORT) updates.PORT = '6099';
   if (!process.env.HOST) updates.HOST = '127.0.0.1';
   if (!process.env.ARCHIVE_DIR) updates.ARCHIVE_DIR = './data/archives';
+  // 本地无 EADAF SSO 调试入口（仅 127.0.0.1/localhost 生效）；生产公网请在部署环境设 ALLOW_DEV_LOGIN=0。
+  if (!process.env.ALLOW_DEV_LOGIN) updates.ALLOW_DEV_LOGIN = '1';
   if (!process.env.DEFAULT_BOT_NAME) updates.DEFAULT_BOT_NAME = 'AI 项目经理';
   if (!process.env.DEFAULT_MODEL_NAME) updates.DEFAULT_MODEL_NAME = 'deepseek-chat';
   if (!process.env.DEFAULT_MODEL_BASE_URL) updates.DEFAULT_MODEL_BASE_URL = 'https://api.deepseek.com';
