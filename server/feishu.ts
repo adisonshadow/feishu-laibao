@@ -106,13 +106,14 @@ export interface FeishuTenantToken {
   scope?: string[];
 }
 
-/** 阶段二 MVP 所需的应用身份权限；测试凭据时用于提示缺失项。 */
-export const FEISHU_CORE_SCOPES = [
+/** 当前阶段二首版（群内 @ 回复 + 对话记录）必需的应用身份权限。 */
+export const FEISHU_REQUIRED_SCOPES = [
   'im:message:send_as_bot',
-  'im:chat:readonly',
   'im:message.group_at_msg:readonly',
-  'bitable:app',
 ] as const;
+
+/** 强烈建议一并开通：im:chat:readonly 用于显示发送者姓名；bitable:app 供后续多维表格功能。 */
+export const FEISHU_RECOMMENDED_SCOPES = ['im:chat:readonly', 'bitable:app'] as const;
 
 export function parseFeishuScope(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) return raw.map((item) => String(item).trim()).filter(Boolean);
@@ -122,7 +123,12 @@ export function parseFeishuScope(raw: unknown): string[] | undefined {
 
 export function missingFeishuScopes(scopes?: string[]): string[] {
   if (!scopes) return [];
-  return FEISHU_CORE_SCOPES.filter((scope) => !scopes.includes(scope));
+  return FEISHU_REQUIRED_SCOPES.filter((scope) => !scopes.includes(scope));
+}
+
+export function missingRecommendedFeishuScopes(scopes?: string[]): string[] {
+  if (!scopes) return [];
+  return FEISHU_RECOMMENDED_SCOPES.filter((scope) => !scopes.includes(scope));
 }
 
 export async function getTenantAccessToken(params: {
@@ -225,6 +231,28 @@ export async function getBotInfo(params: { domain?: string; token: string }): Pr
   return status.ok ? status.bot : null;
 }
 
+/** 读取群成员（open_id → 姓名），用于对话记录展示发送者；需要 im:chat:readonly 等权限。 */
+export async function listChatMembers(params: {
+  domain?: string;
+  token: string;
+  chatId: string;
+  pageSize?: number;
+}): Promise<Array<{ openId: string; name: string }>> {
+  const domain = normalizeFeishuDomain(params.domain);
+  const pageSize = Math.max(1, Math.min(100, params.pageSize || 100));
+  const payload = await feishuRequest<any>({
+    domain,
+    method: 'GET',
+    path: `/open-apis/im/v1/chats/${encodeURIComponent(params.chatId)}/members?member_id_type=open_id&page_size=${pageSize}`,
+    token: params.token,
+    timeoutMs: 12_000,
+  });
+  const items = Array.isArray(payload?.data?.items) ? payload.data.items : [];
+  return items
+    .map((item: any) => ({ openId: String(item?.member_id || ''), name: String(item?.name || '') }))
+    .filter((item: { openId: string }) => Boolean(item.openId));
+}
+
 export interface FeishuTestResult {
   ok: boolean;
   message: string;
@@ -246,6 +274,7 @@ export async function testFeishuCredentials(params: {
     const token = await getTenantAccessToken(params);
     const botStatus = await getBotInfoStatus({ domain: params.domain, token: token.token });
     const missingScopes = missingFeishuScopes(token.scope);
+    const missingRecommended = missingRecommendedFeishuScopes(token.scope);
     const base = {
       latencyMs: Date.now() - started,
       botReady: botStatus.ok,
@@ -264,7 +293,7 @@ export async function testFeishuCredentials(params: {
     if (missingScopes.length) {
       return {
         ok: false,
-        message: `飞书凭据有效、${botLabel}已创建，但缺少应用身份权限：${missingScopes.join('、')}。请到飞书开发者后台「权限管理」申请开通，并创建版本发布后重新测试`,
+        message: `飞书凭据有效、${botLabel}已创建，但缺少必需的应用身份权限：${missingScopes.join('、')}。请到飞书开发者后台「权限管理」申请开通，并创建版本发布后重新测试`,
         ...base,
         ...(bot?.name ? { botName: bot.name } : {}),
         ...(bot?.openId ? { botOpenId: bot.openId } : {}),
@@ -273,7 +302,11 @@ export async function testFeishuCredentials(params: {
     return {
       ok: true,
       message: token.scope
-        ? `飞书凭据有效，${botLabel}已就绪，所需应用身份权限已开通`
+        ? `飞书凭据有效，${botLabel}已就绪，所需应用身份权限已开通${
+            missingRecommended.length
+              ? `；建议后续开通：${missingRecommended.join('、')}${missingRecommended.includes('im:chat:readonly') ? '（显示群成员姓名）' : ''}`
+              : ''
+          }`
         : `飞书凭据有效，${botLabel}已就绪（旧版 token 接口未返回权限列表，建议确认权限已发布）`,
       ...base,
       ...(bot?.name ? { botName: bot.name } : {}),

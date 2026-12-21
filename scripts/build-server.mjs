@@ -22,8 +22,17 @@ const result = await build({
   legalComments: 'none',
   logLevel: 'info',
   banner: {
-    // 某些 CommonJS 依赖在 ESM 产物里会引用 require；提供 Node 原生 createRequire 作为兜底。
-    js: "import { createRequire as __fspmCreateRequire } from 'node:module'; const require = __fspmCreateRequire(import.meta.url);",
+    // 某些 CommonJS 依赖在 ESM 产物里会引用 require / __dirname / __filename
+    // （飞书官方 SDK 的 getSdkVersion 就读取 __dirname，做 user-agent 版本探测）。
+    // 用 Node 原生能力补齐这些 ESM 中默认不存在的符号作为兜底。
+    js: [
+      "import { createRequire as __fspmCreateRequire } from 'node:module';",
+      "import { fileURLToPath as __fspmFileURLToPath } from 'node:url';",
+      "import { dirname as __fspmDirname } from 'node:path';",
+      'const require = __fspmCreateRequire(import.meta.url);',
+      'const __filename = __fspmFileURLToPath(import.meta.url);',
+      'const __dirname = __fspmDirname(__filename);',
+    ].join('\n'),
   },
 });
 

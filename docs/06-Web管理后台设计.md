@@ -1,8 +1,8 @@
 # 06 · Web 管理后台设计
 
-> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：v1.0 · 编写日期：2026-12-21
+> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：v1.1（**阶段二首版**同步） · 编写日期：2026-12-21
 > 事实来源（2026-12-21 核对）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/schemas.ts`、`server/store.ts`、`shared/types.ts`、`shared/constants.ts` 为准。
-> 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案已更名为「**来报**」（全称「来报 · 飞书 AI 虚拟项目经理」）。**本文件的配色/字号来自 `theme.ts` 与页面结构；最终公网 QA 已通过**：e2e-main 171/171（时间戳修复后新增 8 项；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172；详见 [08-测试与验收清单.md](./08-测试与验收清单.md) 与 [10-QA验收报告.md](./10-QA验收报告.md)。阶段二相关入口仅预留，不得写成已实现。
+> 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案为「**来报**」。**阶段一公网 QA 已通过**：e2e-main 171/171（时间戳修复后新增 8 项；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172；**阶段二首版（2026-12-21 20:00–20:15）新增「历史对话记录」页**（`/conversations`，合成数据实测通过：1440/390 无横向溢出、0 console error；截图 48/49；**真实 @ 对话待验证**）；其余阶段二入口仅预留。详见 [08-测试与验收清单.md](./08-测试与验收清单.md) 与 [10-QA验收报告.md](./10-QA验收报告.md)（阶段一快照）。
 
 ## 1. 信息架构与路由
 
@@ -16,6 +16,7 @@
 | `/groups/:id` | `GroupDetailPage` | 项目群组 → 详情 | 项目群组 / 群组详情 | 需登录 | 项目头图、Chat ID/管理员/多维表格、统计、任务/归档/运行/周报、编辑、测试消息、状态切换 |
 | `/tasks` | `TasksPage` | **项目任务** | 工作台 / 项目任务 | 需登录 | 跨群只读任务列表：状态 Tab、搜索、群组、排序、分页、详情抽屉 |
 | `/archives` | `ArchivesPage` | **历史存档** | 工作台 / 历史任务存档 | 需登录 | 保留期/已归档/归档失败/归档批次视图、筛选、详情抽屉、下载 JSONL、CSV 导出 |
+| `/conversations` | `ConversationsPage` | **历史对话**（工作台） | 工作台 / 历史对话记录 | 需登录 | **阶段二首版新页面**：会话列表 + 气泡时间线 + 长连接状态 + 统计 + 空态；只读（无写 API） |
 | `/automation` | `AutomationPage` | **自动化**（系统） | 系统 / 自动化 | 需登录 | 4 项运行策略 + 运行记录 + 归档批次 + 周报记录 + 审计日志（最近 8 条） |
 | `/config` | `ConfigPage` | **配置中心**（系统） | 系统 / 配置中心 | 需登录 | 三段：模型服务 / 飞书应用与事件接入 / 运行规则；`?section=` 支持 `model` / `feishu` / `rules` 定位 |
 | `*`（未匹配，登录后壳内） | `NotFoundPage` | — | 工作台 / 页面未找到 | 需登录 | “这个页面走丢了”；返回总览 |
@@ -23,7 +24,7 @@
 
 **导航结构（侧栏）**
 
-- 工作台：总览（`/`，end）、项目群组（`/groups`）、项目任务（`/tasks`）、历史存档（`/archives`）
+- 工作台：总览（`/`，end）、项目群组（`/groups`）、项目任务（`/tasks`）、历史存档（`/archives`）、**历史对话（`/conversations`）**
 - 系统：自动化（`/automation`）、配置中心（`/config`；未就绪时显示“待配置”徽标）
 - 侧栏底部：EADAF 数据引擎状态（检测中 / 已连接 / 数据引擎异常 / 服务不可达，来源 `GET /healthz`）、管理员头像/显示名/角色 + 环境标签（生产环境/开发环境）、退出登录；`来报 · 飞书 AI 虚拟项目经理` 脚注。
 - 顶栏/面包屑：按路由生成“工作台 / 群组详情”等；移动端汉堡按钮打开 `Drawer` 导航（`mobile-nav-drawer`）；有 `skip-link` 直达 `#main-content`。
@@ -222,6 +223,44 @@
 - 未登录访问未知路径：`RequireAuth` 先带 `redirect` 回 `/login`（登录后回原路径；若为非法/站外路径则回 `/`）。
 - 页面组件单独的错误态（如群组/任务/存档不存在、非法 UUID 404）在各自页面内展示，不跳 404 页。
 
+### 3.10 历史对话记录 `/conversations`（`ConversationsPage`，**阶段二首版**）
+
+> 入口：侧栏「工作台 → 历史对话」；页面标题 **历史对话记录**；说明“群成员 @来报 的提问与来报的回复都会记录在这里。可按会话、项目群、方向与关键词回看，并实时查看飞书长连接状态。”；`document.title`/面包屑 `工作台 / 历史对话记录`。页面只读——**没有新建/编辑/删除对话的入口或写 API**。
+
+**页面结构（2026-12-21 合成数据公网实测，1440 与 390 截图 48/49）**
+
+1. **页头**：`PageHeader`（title、description、刷新状态按钮；显示“共 N 个会话 · M 条消息”）。下方**长连接状态条**（`role="status"`）：读取 conversations 接口的 `connection`（`BotConnectionInfo`）：
+   - `connected` 且 `ok=true`（无缺失必需 scope）→ 绿色“飞书长连接已连接”；可显示“最近事件 {相对时间}”或“等待首条群事件”、lastErrorAt 等；`botName`/`botOpenId` 摘要。
+   - `connected` 但 `ok=false` → 琥珀色“**已连接 · 待补权限**”，提示补权限/事件/发版（“长连接已建立，但尚未完成权限或事件订阅配置，当前可能无法接收或回复群内消息”），并引导去「配置中心 → 飞书应用与事件」。
+   - `connecting`（“正在连接飞书长连接”）、`reconnecting`（“重连中”）、`failed`（“连接失败”）、`idle`（“尚未启动”）、`disabled`（“未启用”，`FEISHU_WS_ENABLED=false` 时）各有对应文案/颜色与“刷新状态”按钮；`connection.message` 会原样列出缺失 scope/错误摘要（不泄露密钥）。
+   - 当前真实环境（20:00–20:15）：connected 但缺 `im:message.group_at_msg:readonly` → 应显示琥珀“已连接·待补权限”；补权限+配置事件+发版后对账（约 60s）或刷新状态会转为绿色。
+2. **统计卡（4）**：会话数（`summary.conversations`）、消息数（`summary.messages`）、@来报（`summary.incoming`）、来报回复（`summary.outgoing`）；随会话筛选（群/搜索）按接口 `summary` 重算（会话数/消息数/@/回复对应筛选后的会话集合）。
+3. **左侧「会话列表」**（卡片）：标题+数量（“共 N 个”或“筛选到 X / 全部 Y 个”）；搜索（placeholder “搜索会话标题、群名或消息内容…”；`q`，≤120 字）；项目群下拉（“全部项目群”+ groups，`groupId`）；清除搜索与群组筛选；列表项（`aria-label="查看会话：…，N 条消息"`）：会话标题（`{项目名} · 群内对话`）、项目群/最近消息摘要、最近时间（相对/日期）、消息数、参与者头像/姓名（最多 2 人+“等 N 人”）；分页（`aria-label="会话列表分页"`，上一页/下一页；服务端 `page/pageSize=50`）。默认按 `lastMessageAt` 倒序（无则按标题）；进入页面/筛选变化自动选中第一条，选中项不在列表时回退第一条。
+4. **右侧「会话时间线」**：
+   - 会话头部：标题、`{N} 条消息`、最近时间、参与者（`participants`：群成员 user + 来报 bot）、“查看项目群”（有 `groupId` 时跳 `/groups/:id`）、移动端“返回会话列表”。
+   - 工具条：`PageTabs` 方向筛选（**全部 / @来报 / 来报回复** → `direction=all|incoming|outgoing`）；搜索消息（“搜索消息内容…”；`q`）；清除筛选；`aria-live` 计数（“共 N 条 / 已筛选”）；刷新。
+   - 气泡时间线：按 `sentAt` **升序**（接口默认）分页（页面 `pageSize=100`）；日期分隔（今天/昨天/`M月D日 · 周X`）；入站 **@来报** 靠左（头像/发送者名/时间 + 气泡，`@来报` 标签；`direction=incoming`、`isAtBot=true`），出站 **来报回复** 靠右（“来报回复”标签；`direction=outgoing`、`senderType=bot`）；内容按文本渲染（不解析 Markdown/HTML，防 XSS）；空消息显示“（空消息）”。消息含 `messageKey`、`conversationKey`、`chatId`、`senderOpenId/senderName/senderType`、`content`、`messageType`、`isAtBot`、`sentAt`、`direction`（派生：`senderType==='bot' → outgoing`，否则 `incoming`）。
+   - 分页：“第 x / y 页 · 共 N 条消息 · 每页 100 条”；多于 1 页提示“翻页从最早一条开始阅读”；上一页/下一页（`aria-label="上一页消息"/"下一页消息"`）。
+5. **空态与引导**：
+   - 全局无会话且无筛选：空态卡（`connected` 时标题“还没有历史对话”，否则“群里 @来报 提问后，对话会出现在这里”）+ **3 步引导**：① 配置中心填写飞书凭据（App ID/Secret）、保存并测试；② 飞书开放平台申请必需权限 `im:message:send_as_bot`/`im:message.group_at_msg:readonly`、事件与回调选择「使用长连接接收事件」并添加 `im.message.receive_v1`、创建并发布版本；③ 把机器人拉进已接入且 `active` 的群，在群里 `@来报` 提问；附“刷新状态”/“去配置中心”按钮；当前真实 @ 待验证，页面只做引导不伪造数据。
+   - 筛选无匹配：“没有找到匹配的会话”+ 清除搜索与群组筛选/刷新；当前项目群无会话的说明。
+   - 会话无消息/筛选无消息：“这个会话还没有消息 / 没有符合条件的消息”；右侧未选会话提示“选择会话后即可查看群内 @来报 的提问、来报的回复与完整时间线”。
+   - 错误态：首屏“历史对话加载失败”+重试；消息“消息加载失败”/`CONVERSATION_NOT_FOUND` →“会话不存在或已被删除”+刷新会话列表；列表刷新失败显示 Notice“会话列表刷新失败，当前展示上一次加载的数据”；骨架（`正在加载历史对话/消息`，`role=status`）；空态引导不遮挡已加载的旧数据。
+6. **数据来源与语义**：左列表 = `GET /api/admin/conversations`；右消息 = `GET /api/admin/conversations/:id/messages`；**每群一条 Conversation**（`threadKey=chat:{chatId}`、`type=group_chat`、`title={项目名} · 群内对话`、`status=active`）；`Message` 入站/出站见 03/05。当前**合成对话/消息测试数据已清理**；真实 @ 记录待验证；截图 48/49 为清理前合成数据。
+7. **响应式/可访问性**：1440 两栏（列表 + 时间线）；1280 保持可读；390 移动端单栏——会话列表与时间线互斥切换（可选会话后进入时间线、顶部“返回会话列表”）；无页面级横向溢出；`aria-label`（搜索会话/消息、按项目群筛选、分页、会话列表、dialog 等）、`role=status`/`aria-live`；时间线/按钮键盘可达；气泡与状态不只靠颜色（文字+图标）。**合成数据实测：1440 与 390 无横向溢出、0 console error；未做真实 @ 数据验收。**
+
+**API 契约（新增，2026-12-21；只读）**
+
+| 方法与路径 | 鉴权 | 请求 | 成功响应（`data`） | 主要错误 |
+|---|---|---|---|---|
+| `GET /api/admin/conversations` | 需登录 | `page`（默认 1，1–100000）、`pageSize`（默认 30，1–100；页面用 50）、`groupId`（可选，≤64）、`q`（≤120；匹配会话标题/群名/摘要/最近消息/参与者名） | `{items: ConversationItem[], pagination, summary:{conversations,messages,incoming,outgoing}, connection: BotConnectionInfo, groups:[{id,projectName}], now}` | 401；`VALIDATION_ERROR`（超限等）；502/503 |
+| `GET /api/admin/conversations/:id/messages` | 需登录 | `page`（默认 1）、`pageSize`（默认 100，1–200）、`direction`（`all / incoming / outgoing / at`，默认 all；非法回退 all）、`q`（≤120；匹配 content/senderName）；`sentAt` 升序 | `{conversation: ConversationItem, items: ConversationMessageItem[], pagination}` | 401；404 `CONVERSATION_NOT_FOUND`（不存在/非法 UUID）；`VALIDATION_ERROR` |
+
+- `ConversationItem`：`id`、`threadKey`、`chatId`、`groupId`、`groupName`、`title`、`type`、`status`、`summary`、`messageCount`、`participants[]`（`{openId,name,role:'user'|'bot'}`）、`lastMessageAt`、`createdAt`、`lastMessage`（`{content,senderName,senderType,isAtBot,sentAt}`）。
+- `ConversationMessageItem`：`id`、`messageKey`、`conversationKey`、`chatId`、`senderOpenId`、`senderName`、`senderType`、`content`、`messageType`、`isAtBot`、`sentAt`、`direction`（`incoming|outgoing`）。
+- 无新增写 API；`CONVERSATION_NOT_FOUND` 纳入错误码约定；对话接口鉴权/CSRF/Cookie 与现有管理接口一致（GET 无需 CSRF 头）。
+- 统计口径：`summary` 随 `groupId`/`q` 筛选后的会话集合计算；`messages/incoming/outgoing` 为该集合全部消息（不分页）；`direction=at` 仅入站且 `isAtBot=true`。`groups` 返回全部项目群供筛选；`connection` 实时来自 `server/bot.ts` 进程状态。
+
 ## 4. 配置项与校验规则汇总（以 `server/schemas.ts` 为准）
 
 | 字段（`ConfigUpdateInput`） | 校验 | 默认/说明 |
@@ -264,12 +303,12 @@
 | `GET /api/admin/config` | 需登录 | — | `ConfigResponse{config,status,runtime}` | 401/500 `SECRET_DECRYPT_FAILED` |
 | `PUT /api/admin/config` | 需登录（CSRF） | `ConfigUpdateInput`（密钥空/不传=不变） | `ConfigResponse` | 400 `VALIDATION_ERROR`；500 解密失败 |
 | `POST /api/admin/config/test-model` | 需登录（CSRF） | `{model?,baseUrl?,apiKey?}` | `TestResult{ok,message,latencyMs,checkedAt,model?}` | 400；返回 200 但 `ok:false` 的失败结果 |
-| `POST /api/admin/config/test-feishu` | 需登录（CSRF） | `{appId?,appSecret?}` | `TestResult{ok,message,latencyMs,checkedAt,botName?,botOpenId?}` | 同上 |
+| `POST /api/admin/config/test-feishu` | 需登录（CSRF） | `{appId?,appSecret?}` | `TestResult{ok,message,latencyMs,checkedAt,botName?,botOpenId?,botReady?,scopes?,missingScopes?}`（**校验机器人能力+必需 scope**） | 同上；缺必需 scope 返回 `ok:false` 并列出 `missingScopes` |
 | `GET /api/admin/groups` | 需登录 | — | `{items: GroupItem[], summary:{total,active,paused,archived}}` | 401/502/503 |
 | `POST /api/admin/groups` | 需登录（CSRF） | `GroupCreateInput` | **201** `GroupItem` | 400；409 `CHAT_ID_EXISTS` |
 | `GET /api/admin/groups/:id` | 需登录 | — | `GroupDetailResponse{group,tasks,recentArchives,recentRuns,recentBriefs}` | 404 `GROUP_NOT_FOUND`（含非法 UUID） |
 | `PATCH /api/admin/groups/:id` | 需登录（CSRF） | `GroupUpdateInput` | `GroupItem` | 400；404 |
-| `POST /api/admin/groups/:id/ping` | 需登录（CSRF） | `{text?}`（≤1000） | `{messageId,text,sentAt}` | 404；409 `GROUP_ARCHIVED` / `FEISHU_NOT_CONFIGURED`；422/502 `FEISHU_SEND_FAILED` |
+| `POST /api/admin/groups/:id/ping` | 需登录（CSRF） | `{text?}`（≤1000；**先预检机器人能力与 `im:message:send_as_bot`**） | `{messageId,text,sentAt}` | 404；409 `GROUP_ARCHIVED` / `FEISHU_NOT_CONFIGURED`；422/502 `FEISHU_SEND_FAILED` |
 | `GET /api/admin/tasks` | 需登录 | `status,groupId,search,page,pageSize,sort` | `{items: TaskItem[], pagination, counts}` | 400（非法 status）；502/503 |
 | `GET /api/admin/tasks/:id` | 需登录 | — | `TaskDetailResponse{task,group,localBackup,archiveBatch}` | 404 `TASK_NOT_FOUND` |
 | `GET /api/admin/archives` | 需登录 | `status,groupId,search,from,to,page,pageSize,sort` | `{items, pagination, summary}` | 400（非法 from/to 等） |
@@ -280,10 +319,12 @@
 | `GET /api/admin/runs` | 需登录 | `jobType,status,page,pageSize`（默认 20） | `{items: JobRunItem[], pagination}` | — |
 | `GET /api/admin/audit-logs` | 需登录 | `page,pageSize`（默认 30） | `{items: AuditLogItem[], pagination}` | — |
 | `GET /api/admin/automation` | 需登录 | — | `AutomationResponse{schedules,runs,runsTotal,batches,briefs,stats}` | — |
+| **`GET /api/admin/conversations`** | 需登录 | `page,pageSize,groupId,q`（**阶段二首版**；默认 pageSize 30，页面 50） | `{items:ConversationItem[], pagination, summary:{conversations,messages,incoming,outgoing}, connection:BotConnectionInfo, groups, now}` | 401；400；502/503 |
+| **`GET /api/admin/conversations/:id/messages`** | 需登录 | `page,pageSize,direction=all / incoming / outgoing / at,q`（默认 pageSize 100，上限 200；`sentAt` 升序） | `{conversation:ConversationItem, items:ConversationMessageItem[], pagination}` | 401；404 `CONVERSATION_NOT_FOUND`（含非法 UUID）；400 |
 
-**错误码约定**：`VALIDATION_ERROR`(400)、`INVALID_JSON`(400)、`UNAUTHENTICATED`(401)、`INVALID_CREDENTIALS`(401)、`CSRF_REQUIRED`(403)、`API_NOT_FOUND`/`NOT_FOUND`(404)、`CHAT_ID_EXISTS`/`GROUP_ARCHIVED`/`FEISHU_NOT_CONFIGURED`/`NOT_ARCHIVED`(409)、`TOO_MANY_ATTEMPTS`(429)、`SECRET_DECRYPT_FAILED`(500)、`INTERNAL_ERROR`(500)、`FEISHU_SEND_FAILED`(422/502)、`EADAF_NOT_CONFIGURED`/`EADAF_UNREACHABLE`/`EADAF_UPSTREAM`/`EADAF_PARTIAL`(503)、`EADAF_AUTH_FAILED`/`EADAF_TOKEN_FAILED`/`EADAF_FORBIDDEN`/`EADAF_BAD_REQUEST`/`EADAF_BAD_RESPONSE`(502) 等。成功/失败响应结构与 DTO 字段以 `shared/types.ts` 为准；后端实现以 `server/app.ts`/`server/store.ts` 为准。
+**错误码约定**：`VALIDATION_ERROR`(400)、`INVALID_JSON`(400)、`UNAUTHENTICATED`(401)、`INVALID_CREDENTIALS`(401)、`CSRF_REQUIRED`(403)、`API_NOT_FOUND`/`NOT_FOUND`(404)、`CONVERSATION_NOT_FOUND`(404)、`CHAT_ID_EXISTS`/`GROUP_ARCHIVED`/`FEISHU_NOT_CONFIGURED`/`NOT_ARCHIVED`(409)、`TOO_MANY_ATTEMPTS`(429)、`SECRET_DECRYPT_FAILED`(500)、`INTERNAL_ERROR`(500)、`FEISHU_SEND_FAILED`(422/502)、`EADAF_NOT_CONFIGURED`/`EADAF_UNREACHABLE`/`EADAF_UPSTREAM`/`EADAF_PARTIAL`(503)、`EADAF_AUTH_FAILED`/`EADAF_TOKEN_FAILED`/`EADAF_FORBIDDEN`/`EADAF_BAD_REQUEST`/`EADAF_BAD_RESPONSE`(502) 等。成功/失败响应结构与 DTO 字段以 `shared/types.ts` 为准；后端实现以 `server/app.ts`/`server/store.ts` 为准。
 
-**分页响应**：`{page,pageSize,total,totalPages}`；`page` 超过末页由服务端钳制到末页；`pageSize` 上限 100。**CSV 安全**：以 `= + - @` 开头的单元格加前缀 `'`；20 列不变（`server/store.ts#csvCell`；QA T-10 已验证）。**下载**：仅 `archiveStatus=archived` 且文件存在可下载整批 JSONL；`retained` → 409；`archiveFilePath` 越界拒绝。
+**分页响应**：`{page,pageSize,total,totalPages}`；`page` 超过末页由服务端钳制到末页；`pageSize` 上限 100（对话消息接口上限 200；对话列表默认 30/页面 50）。**阶段二首版新增**：`GET /api/admin/conversations`、`GET /api/admin/conversations/:id/messages`（只读；鉴权同现有；无写 API；`CONVERSATION_NOT_FOUND` 404）。**CSV 安全**：以 `= + - @` 开头的单元格加前缀 `'`；20 列不变（`server/store.ts#csvCell`；QA T-10 已验证）。**下载**：仅 `archiveStatus=archived` 且文件存在可下载整批 JSONL；`retained` → 409；`archiveFilePath` 越界拒绝。
 
 ## 6. 登录与安全设计
 
@@ -297,13 +338,14 @@
 | 密码输入 | 密码字段 `type=password` + 显示/隐藏；不自动填充到日志/提示；登录失败统一文案；不在前端校验“用户是否存在” |
 | 密钥不回显 | 配置页仅展示掩码与“留空保持不变”；`updateConfig` 只提交新输入的非空密钥；页面从不渲染密文/明文；测试结果不返回密钥；错误不拼接密钥 |
 | XSS/内容安全 | React 默认转义；不使用 `dangerouslySetInnerHTML` 渲染用户/模型内容；外链仅 http(s) 且 `rel="noopener noreferrer"`；生产 CSP（`script-src 'self'` 等；`style-src 'unsafe-inline'` 兼容 AntD）由 BFF 下发；`X-Frame-Options: DENY` 等安全头 |
+| 对话内容（阶段二首版） | 历史对话正文（用户消息/来报回复）按**纯文本**渲染，不解析 Markdown/HTML；无 `dangerouslySetInnerHTML`；对话/消息接口均需管理员会话，无写 API；AI 提示词只含**本群**任务与最近对话，不含密钥/其他群数据；`bot.reply` 审计不含正文（仅 messageId/model/latency/replyChars 等）；消息原文仅存 EADAF `Message`（≤4000 字）用于本群上下文与回看 |
 | 路由安全 | 未知路由 `NotFoundPage`；非法 UUID 详情/下载 → 404（不泄露堆栈）；所有管理接口需会话；下载/导出用 `fetch` + Blob 保留可读错误，避免直接跳转绕过 401 处理 |
 | 危险操作 | 登出、状态切换、放弃未保存配置、重新加载配置均 `ConfirmModal`；按钮 loading 防重复；成功/失败有反馈 |
 | 审计与隐私 | 配置保存、群组变更、测试消息、下载/导出等留审计；前端不展示密钥；`/automation` 审计最近 8 条；不展示 `.env` 来源信息；不提供密钥明文查看/下载 |
 
 ## 7. 响应式与可访问性
 
-**响应式**（按页面结构/类名 + CSS 实现；QA 公网 1440×1000 / 1280×800 / 390×844 实测，响应式/a11y 45/45 通过；仅 Chrome headless）
+**响应式**（按页面结构/类名 + CSS 实现；阶段一 QA 公网 1440×1000 / 1280×800 / 390×844 实测，响应式/a11y 45/45 通过；**阶段二首版「历史对话」1440 与 390 合成数据实测无横向溢出、0 console error**；仅 Chrome headless）
 
 | 断点/场景 | 设计 |
 |---|---|
@@ -322,15 +364,20 @@
 - 动效/对比：支持 `prefers-reduced-motion`；焦点可见（CSS `:focus-visible`）；正文对比度按 token 设计；禁用态不只靠变淡。
 - 文案：中文简体；时间统一 Asia/Shanghai；错误提供“发生了什么 + 下一步”；空态引导行动；不暴露技术堆栈/密钥。
 
-## 8. 阶段一实现范围与后续扩展
+## 8. 实现范围与后续扩展（阶段一 + 阶段二首版）
 
 **阶段一已实现（本文件描述）**
-- 路由/页面：`/login`、`/`、`/groups`、`/groups/:id`、`/tasks`、`/archives`、`/automation`、`/config`、`*`（404）；侧栏/面包屑/移动端导航/健康状态/待配置徽标。
+- 路由/页面：`/login`、`/`、`/groups`、`/groups/:id`、`/tasks`、`/archives`、**`/conversations`**、`/automation`、`/config`、`*`（404）；侧栏/面包屑/移动端导航/健康状态/待配置徽标。
 - 只读任务与存档；归档下载/CSV 导出；群组新增/编辑/状态/测试消息；配置三段保存/测试/就绪度/未保存保护；自动化策略与运行/批次/周报/审计回看；空态/错误态/骨架/刷新保留旧数据。
 - 安全：登录/登出/401 回跳、CSRF 头、密钥不回显、外链安全、错误边界、确认弹窗。
 
 **阶段一明确没有**
 - 任务/存档/群组/审计的编辑或删除（无入口；后端无对应管理路由）；独立用户/角色管理；SSO；找回密码/修改密码页面；独立审计页；手动触发提醒/周报/归档/同步；多维表格内嵌编辑；移动端原生 App；暗色主题切换；i18n（仅中文）。
+
+**阶段二首版已上线（2026-12-21 20:00–20:15）**
+- 新页面 **历史对话记录**（`/conversations`，工作台 → 历史对话）：会话列表（搜索/项目群/分页）+ 气泡时间线（全部/@来报/来报回复 + 关键词 + 分页）+ 长连接状态条（connected/已连接·待补权限/重连/失败/未启用/idle）+ 统计（会话数/消息数/@来报/来报回复）+ 空态 3 步引导 + 错误/骨架/stale 提示；只读。
+- 新 API：`GET /api/admin/conversations`、`GET /api/admin/conversations/:id/messages`（只读；`CONVERSATION_NOT_FOUND` 404）；无写 API；侧栏 `工作台 → 历史对话`，面包屑“工作台 / 历史对话记录”。
+- 数据来自阶段二首版长连接/@回复（见 02/05）：每群一条 Conversation（`chat:{chatId}`）+ 入/出站 Message；当前**合成数据公网实测通过**（1440 与 390 无横向溢出、0 console error；截图 48/49），**合成数据已清理，真实 @ 对话待验证**。
 
 **阶段二/后续扩展点（规划）**
 - 自动化页：`stage` 由 `planned` 转 `active`、真实 `JobRun`/`WeeklyBrief`/`ArchiveBatch` 展示；可加“手动重试/补发/触发归档”受控操作（需权限与审计）、失败明细展开、按群筛选。
@@ -339,29 +386,30 @@
 - 配置中心：模型/飞书连通性“测试并保存”可选流程、`promptGuidance` 模板、更多规则（群级）、Webhook 参数校验与回调测试入口（仅切 Webhook 时）。
 - 审计：独立页面与筛选（动作/操作人/时间/对象）；导出。
 - 生产化：EADAF SSO/OIDC、多管理员/RBAC、移动端适配打磨、暗色主题、PWA。
-- 阶段二数据（机器人/Agent）在后台的只读观测：Conversation/ApprovalRequest 查看与重试入口（当前无页面）。
+- 历史对话后续：真实 @ 数据验证后可加参与者筛选/跳转任务/引用消息/导出等；**ApprovalRequest（确认记录）查看与重试入口尚未实现**；当前 Conversation 只读页已上线（首版）。
 
 ## 9. 前端实现文件与核对状态
 
 | 文件 | 角色 |
 |---|---|
-| `web/src/App.tsx` | 路由表（9 个路由 + `*`） |
+| `web/src/App.tsx` | 路由表（**10 个路由 + `*`**，含 `/conversations`） |
 | `web/src/main.tsx` | `BrowserRouter` + `AuthProvider` + AntD `ConfigProvider(zhCN, themeConfig)` + `App`；引入 `styles/{tokens,shell,components,pages}.css` |
 | `web/src/auth.tsx` | `AuthProvider`、`RequireAuth`、`AuthSplash`、401 处理 |
 | `web/src/api.ts` | API 封装（`ApiError`、`describeError`、`apiRequest`、各资源函数、下载/导出 Blob、`fetchHealth`） |
 | `web/src/theme.ts` | AntD 主题 token 与组件覆盖（§2.2） |
-| `web/src/pages/*` | Login / Dashboard / Groups / GroupDetail / Tasks / Archives / Automation / Config / NotFound |
+| `web/src/pages/*` | Login / Dashboard / Groups / GroupDetail / Tasks / Archives / **Conversations** / Automation / Config / NotFound |
 | `web/src/components/*` | AppShell、PageHeader、ui、TaskDrawer、ArchiveDrawer、GroupFormModal、PingModal、BriefCard、BrandMark、illustrations、AppErrorBoundary |
 | `web/src/hooks/useApi.ts` | 数据加载/刷新/重试辅助（保留上次成功数据、stale 标记等） |
 | `web/src/utils/time.ts` / `misc.ts` | 时间格式化/相对时间/时区、`sanitizeRedirect`、`safeExternalUrl`、`parseFieldErrors`、`errorMessage`、`cn` 等 |
 
 **核对状态（2026-12-21）**
-- [x] 路由/导航/页面名称与 `App.tsx`、`AppShell.tsx` 一致（9 个页面 + 404）。
+- [x] 路由/导航/页面名称与 `App.tsx`、`AppShell.tsx` 一致（**10 个页面 + 404**；新增 `ConversationsPage`、侧栏「工作台 → 历史对话」）。
 - [x] 配置中心三段字段/文案（长连接默认、Webhook 可选、留空不变、掩码、测试不保存）与 `ConfigPage.tsx` 一致。
 - [x] API 路径/方法/错误码/查询参数与 `server/app.ts`、`server/schemas.ts` 一致；DTO 以 `shared/types.ts` 为准。
 - [x] 安全行为（CSRF 头、401 回跳、外链 `noopener`、密钥不回显、下载用 fetch）与 `api.ts`/`auth.tsx`/`AppShell` 一致。
 - [x] 品牌文案已同步为「来报」（全称「来报 · 飞书 AI 虚拟项目经理」）：`web/src` 的标题/登录页/侧栏/404/`index.html` 元信息均已更新；E2E 断言以全称子串兼容。
 - [x] `web/src/styles/*.css` 已落盘（`tokens.css`/`shell.css`/`components.css`/`pages.css`）；QA 公网实测通过（e2e-main 171/171、响应式/a11y 45/45）。
-- [x] `pnpm typecheck` 0 error、`pnpm build` exit 0（QA 复核）；官方 E2E `tests/e2e/admin.spec.ts` + `playwright.config.ts` 公网 **2/2** 通过（默认 `http://127.0.0.1:6099`，支持 `E2E_BASE_URL` 指向 `https://laibao.jiayuanzhizao.com`）。
+- [x] `pnpm typecheck` 0 error、`pnpm build` exit 0（QA 复核）；官方 E2E `tests/e2e/admin.spec.ts` + `playwright.config.ts` 公网 **2/2** 通过（**阶段二首版已补历史对话页并复跑 2/2**；默认 `http://127.0.0.1:6099`，支持 `E2E_BASE_URL` 指向 `https://laibao.jiayuanzhizao.com`）。
 - [x] QA E2E 最终结果（含公网）：e2e-main **171/171**（时间戳修复后新增 8 项断言；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2；ghost 按钮、登出提示等 P2 修复后复测通过；**无 P0 / 无 P1 / 未关闭 P2**；P3 建议保留（图标可访问名、Temperature 自动夹取无显式提示）。
 - [x] 交互细节（卡片“发送测试消息”入口、表格列、自动化页筛选等）已由 QA 公网 E2E 覆盖；QA 完整报告见 [10-QA验收报告.md](./10-QA验收报告.md)（约 420 行）。
+- [x] **阶段二首版「历史对话」**：按 `ConversationsPage.tsx` 核对页面文案/筛选/状态/空态/错误态/API（2 个只读接口；`CONVERSATION_NOT_FOUND`）；**合成数据公网实测**：会话列表/消息过滤/搜索/刷新/空态，1440 与 390 无横向溢出、0 console error（截图 48/49）；**真实 @ 数据未验证**；页面/接口测试为 lead 实测，非 QA 报告范围（QA 报告为阶段一快照）。

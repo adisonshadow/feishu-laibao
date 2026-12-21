@@ -511,3 +511,85 @@ export interface DashboardData {
     archiveRetentionDays: number;
   };
 }
+
+// ---------------------------------------------------------------------------
+// 对话记录（群内 @ 来报 与 来报回复）
+// ---------------------------------------------------------------------------
+
+export interface ConversationParticipant {
+  openId: string;
+  name: string;
+  role: 'user' | 'bot';
+}
+
+export interface ConversationMessagePreview {
+  content: string;
+  senderName: string;
+  senderType: string;
+  isAtBot: boolean;
+  sentAt: ISODate | null;
+}
+
+export interface ConversationItem {
+  id: string;
+  threadKey: string;
+  chatId: string;
+  groupId: string;
+  groupName: string;
+  title: string;
+  type: string;
+  status: string;
+  summary: string;
+  messageCount: number;
+  participants: ConversationParticipant[];
+  lastMessageAt: ISODate | null;
+  createdAt: ISODate;
+  lastMessage: ConversationMessagePreview | null;
+}
+
+export interface ConversationMessageItem {
+  id: string;
+  messageKey: string;
+  conversationKey: string;
+  chatId: string;
+  senderOpenId: string;
+  senderName: string;
+  senderType: string;
+  content: string;
+  messageType: string;
+  isAtBot: boolean;
+  sentAt: ISODate;
+  direction: 'incoming' | 'outgoing';
+}
+
+export interface BotConnectionInfo {
+  enabled: boolean;
+  state: 'disabled' | 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
+  ok: boolean;
+  message: string;
+  botName: string;
+  botOpenId: string;
+  lastEventAt: ISODate | null;
+  lastErrorAt: ISODate | null;
+  lastError: string;
+}
+
+export interface ConversationListResponse {
+  items: ConversationItem[];
+  pagination: Pagination;
+  summary: {
+    conversations: number;
+    messages: number;
+    incoming: number;
+    outgoing: number;
+  };
+  connection: BotConnectionInfo;
+  groups: Array<{ id: string; projectName: string }>;
+  now: ISODate;
+}
+
+export interface ConversationMessagesResponse {
+  conversation: ConversationItem;
+  items: ConversationMessageItem[];
+  pagination: Pagination;
+}

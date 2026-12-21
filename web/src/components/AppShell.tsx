@@ -8,6 +8,7 @@ import {
   HistoryOutlined,
   LogoutOutlined,
   MenuOutlined,
+  MessageOutlined,
   RightOutlined,
   SettingOutlined,
   TeamOutlined,
@@ -35,6 +36,7 @@ const MAIN_NAV: NavItem[] = [
   { to: '/groups', label: '项目群组', icon: <TeamOutlined />, hint: '接入与维护项目群' },
   { to: '/tasks', label: '项目任务', icon: <CheckSquareOutlined />, hint: '任务进度与到期' },
   { to: '/archives', label: '历史存档', icon: <HistoryOutlined />, hint: '30 天保留与归档' },
+  { to: '/conversations', label: '历史对话', icon: <MessageOutlined />, hint: '群内 @ 与回复' },
 ];
 
 const SYSTEM_NAV: NavItem[] = [
@@ -57,6 +59,7 @@ function crumbsFor(pathname: string): { section: string; title: string } {
   if (/^\/groups\/[^/]+/.test(pathname)) return { section: '项目群组', title: '群组详情' };
   if (pathname === '/tasks') return { section: '工作台', title: '项目任务' };
   if (pathname === '/archives') return { section: '工作台', title: '历史任务存档' };
+  if (pathname === '/conversations') return { section: '工作台', title: '历史对话记录' };
   if (pathname === '/automation') return { section: '系统', title: '自动化' };
   if (pathname === '/config') return { section: '系统', title: '配置中心' };
   return { section: '工作台', title: '页面未找到' };
@@ -293,7 +296,7 @@ export function AppShell() {
             <span className="app-foot__dot" aria-hidden="true" />
             <span>数据由 EADAF 提供</span>
             <span className="app-foot__dot" aria-hidden="true" />
-            <span>阶段一 · 管理后台</span>
+            <span>来报 · 管理后台</span>
           </footer>
         </main>
       </div>

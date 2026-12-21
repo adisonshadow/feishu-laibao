@@ -305,7 +305,7 @@ function SetupReadyStrip({ steps }: { steps: SetupStep[] }) {
         </span>
         <div>
           <div className="setup-ready__title">配置已就绪，来报工作台准备完毕</div>
-          <div className="setup-ready__sub">模型、飞书应用与事件接入、项目群均已配置完成；阶段二启用调度器后即可自动运行。</div>
+          <div className="setup-ready__sub">模型、飞书应用与事件接入、项目群均已配置完成；群内 @来报 已可用，周报、提醒与归档等定时能力待调度器启用后自动运行。</div>
         </div>
       </div>
       <div className="setup-ready__steps">

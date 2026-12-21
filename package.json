@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
+    "@larksuiteoapi/node-sdk": "^1.78.0",
     "antd": "^6.7.4",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",

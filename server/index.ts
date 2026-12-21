@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { APP_FULL_NAME } from '../shared/constants';
 import { createApp, warmUp } from './app';
+import { startBotRuntime, stopBotRuntime } from './bot';
 import { assertRuntimeSecrets, readEnv } from './env';
 import { logger } from './logger';
 
@@ -22,10 +23,13 @@ async function main(): Promise<void> {
       eadaf: env.eadaf.baseUrl,
     });
     logger.info(`管理员账号：${env.admin.username}（密码见本机 .env 的 ADMIN_PASSWORD，不写入日志）`);
+    // 飞书长连接：默认自动启动（可用 FEISHU_WS_ENABLED=false 关闭，本地开发请关闭以免与线上抢事件）。
+    startBotRuntime();
   });
 
   const shutdown = (signal: string) => {
     logger.info(`收到 ${signal}，正在关闭服务…`);
+    stopBotRuntime();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
   };

@@ -506,7 +506,7 @@ export function AutomationPage() {
           </span>
           <div className="stage-banner__main">
             <div className="stage-banner__title">
-              当前为阶段一：策略已配置，调度器尚未启用
+              定时调度尚未启用：策略已配置，当前仅展示策略与记录
               <Badge tone="amber" icon={<ClockCircleOutlined />} size="sm">
                 阶段二启用
               </Badge>

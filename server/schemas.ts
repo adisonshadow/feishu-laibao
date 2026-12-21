@@ -166,6 +166,20 @@ export const auditQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).catch(30),
 });
 
+export const conversationListQuerySchema = z.object({
+  groupId: z.string().trim().max(64).optional(),
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).max(100000).catch(1),
+  pageSize: z.coerce.number().int().min(1).max(100).catch(30),
+});
+
+export const conversationMessagesQuerySchema = z.object({
+  direction: z.enum(['all', 'incoming', 'outgoing', 'at']).catch('all'),
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).max(100000).catch(1),
+  pageSize: z.coerce.number().int().min(1).max(200).catch(100),
+});
+
 export const batchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).catch(20),
 });

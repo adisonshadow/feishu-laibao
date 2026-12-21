@@ -8,6 +8,7 @@ import { GroupsPage } from '@/pages/GroupsPage';
 import { GroupDetailPage } from '@/pages/GroupDetailPage';
 import { TasksPage } from '@/pages/TasksPage';
 import { ArchivesPage } from '@/pages/ArchivesPage';
+import { ConversationsPage } from '@/pages/ConversationsPage';
 import { AutomationPage } from '@/pages/AutomationPage';
 import { ConfigPage } from '@/pages/ConfigPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
@@ -29,6 +30,7 @@ export default function App() {
           <Route path="groups/:id" element={<GroupDetailPage />} />
           <Route path="tasks" element={<TasksPage />} />
           <Route path="archives" element={<ArchivesPage />} />
+          <Route path="conversations" element={<ConversationsPage />} />
           <Route path="automation" element={<AutomationPage />} />
           <Route path="config" element={<ConfigPage />} />
           <Route path="*" element={<NotFoundPage />} />

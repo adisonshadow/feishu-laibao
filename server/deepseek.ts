@@ -94,3 +94,80 @@ export async function testDeepSeekConnection(params: {
     : `连接成功，模型 ${actualModel} 已响应`;
   return { ok: true, message: msg, latencyMs: Date.now() - started, model: actualModel };
 }
+
+export interface DeepSeekChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface DeepSeekChatResult {
+  content: string;
+  model: string;
+  latencyMs: number;
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+}
+
+/** 生成一次非流式 chat 回复（阶段二群内 @ 回复用）；失败抛出带可读原因的 Error。 */
+export async function createDeepSeekChat(params: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  messages: DeepSeekChatMessage[];
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+}): Promise<DeepSeekChatResult> {
+  if (!params.apiKey) throw new Error('尚未配置 DeepSeek API Key');
+  if (!params.model) throw new Error('尚未配置模型名称');
+  const endpoint = normalizeChatEndpoint(params.baseUrl);
+  const started = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        model: params.model,
+        messages: params.messages,
+        temperature: Math.max(0, Math.min(2, Number.isFinite(params.temperature) ? Number(params.temperature) : 0.2)),
+        max_tokens: Math.max(64, Math.min(2048, Math.trunc(params.maxTokens || 1024))),
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs ?? 45_000),
+    });
+  } catch (error) {
+    const raw = (error as Error)?.name === 'TimeoutError' ? '请求超时' : (error as Error).message;
+    throw new Error(`无法连接 DeepSeek API：${raw}`);
+  }
+  const text = await response.text();
+  let payload: any = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    /* ignore */
+  }
+  if (!response.ok) {
+    throw new Error(explainDeepSeekError(response.status, payload, text));
+  }
+  const choices = payload?.choices;
+  const content = Array.isArray(choices) ? String(choices[0]?.message?.content || '').trim() : '';
+  if (!content) {
+    throw new Error('DeepSeek 返回为空或格式异常');
+  }
+  return {
+    content,
+    model: String(payload?.model || params.model),
+    latencyMs: Date.now() - started,
+    usage: payload?.usage
+      ? {
+          promptTokens: payload.usage.prompt_tokens,
+          completionTokens: payload.usage.completion_tokens,
+          totalTokens: payload.usage.total_tokens,
+        }
+      : undefined,
+  };
+}

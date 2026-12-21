@@ -406,28 +406,28 @@ export function GroupDetailPage() {
         />
       </div>
 
-      <section className="usage-tip" aria-label="在群里 @机器人 使用提示">
+      <section className="usage-tip" aria-label="在群里 @来报 使用提示">
         <div className="usage-tip__icon" aria-hidden="true">
           <RobotOutlined />
         </div>
         <div className="usage-tip__main">
           <div className="usage-tip__head">
-            <h2>在飞书群里 @机器人，让项目自己运转起来</h2>
-            <Badge tone="amber" icon={<ClockCircleOutlined />} size="sm">
-              阶段二启用
+            <h2>在飞书群里 @来报，让项目自己运转起来</h2>
+            <Badge tone="mint" icon={<CheckCircleOutlined />} size="sm">
+              已上线
             </Badge>
           </div>
           <p>
-            阶段二启用后，把机器人拉进这个群，群成员直接 @ 它即可。试试这样说：
+            把机器人拉进这个群，群成员直接 @来报 提问即可收到回复，对话会记录在「历史对话」中。试试这样说：
           </p>
           <div className="usage-tip__examples">
-            <span className="usage-chip">@机器人 这个项目现在进展如何？</span>
-            <span className="usage-chip">@机器人 有哪些逾期风险？</span>
-            <span className="usage-chip">@机器人 整理讨论并创建任务</span>
+            <span className="usage-chip">@来报 这个项目现在进展如何？</span>
+            <span className="usage-chip">@来报 有哪些逾期风险？</span>
+            <span className="usage-chip">@来报 整理讨论并创建任务</span>
           </div>
         </div>
         <div className="usage-tip__side">
-          <p>当前阶段可先发送测试消息，确认应用凭据与群会话连通。</p>
+          <p>发送测试消息可确认应用凭据与群会话连通；@来报 无回复时请到配置中心检查权限与事件订阅。</p>
           <Button type="primary" ghost icon={<SendOutlined />} onClick={() => setPingOpen(true)}>
             发送测试消息
           </Button>
@@ -506,7 +506,7 @@ export function GroupDetailPage() {
                 variant="tasks"
                 compact
                 title="这个项目还没有任务"
-                description="阶段二启用后，群成员 @机器人 整理讨论、会议纪要，或通过多维表格添加任务后，任务会同步出现在这里。"
+                description="群内 @来报 的提问与回复已记录在「历史对话」中；任务抽取、会议纪要与多维表格同步上线后，任务会同步出现在这里。"
                 actions={
                   <>
                     <Button icon={<SendOutlined />} onClick={() => setPingOpen(true)}>

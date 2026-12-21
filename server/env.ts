@@ -3,8 +3,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const moduleDir = path.dirname(__filename);
+const moduleFilePath = fileURLToPath(import.meta.url);
+const moduleDir = path.dirname(moduleFilePath);
 
 // 兼容两种运行位置：
 // 1) 源码运行：<root>/server/env.ts → ROOT_DIR=<root>（.env 在 <root>/.env）
@@ -82,6 +82,8 @@ export interface AppEnv {
   sessionSecret: string;
   configEncryptionKey: string;
   archiveDir: string;
+  /** 是否在本进程启动飞书长连接（同一应用多实例时只有随机一个会收到事件；本地开发应设 false）。 */
+  feishuWsEnabled: boolean;
   defaults: {
     botName: string;
     modelName: string;
@@ -118,6 +120,7 @@ export function readEnv(): AppEnv {
     sessionSecret: str('SESSION_SECRET'),
     configEncryptionKey: str('CONFIG_ENCRYPTION_KEY'),
     archiveDir: path.isAbsolute(archiveDirRaw) ? archiveDirRaw : path.resolve(ROOT_DIR, archiveDirRaw),
+    feishuWsEnabled: bool('FEISHU_WS_ENABLED', true),
     defaults: {
       botName: str('DEFAULT_BOT_NAME', 'AI 项目经理'),
       modelName: str('DEFAULT_MODEL_NAME', 'deepseek-chat'),

@@ -11,6 +11,11 @@ import type {
   ConfigResponse,
   ConfigStatus,
   ConfigUpdateInput,
+  ConversationItem,
+  ConversationListResponse,
+  ConversationMessageItem,
+  ConversationMessagesResponse,
+  ConversationParticipant,
   DashboardData,
   GroupCreateInput,
   GroupDetailResponse,
@@ -54,6 +59,7 @@ import {
   mapJobRun,
   mapTask,
   mapWeeklyBrief,
+  parseJsonList,
   packJsonList,
   rulesFromConfigRow,
   s,
@@ -1405,6 +1411,496 @@ export async function healthCheck(): Promise<{ ok: boolean; eadaf: { configured:
   } catch (error) {
     return { ok: false, eadaf: { configured: true, reachable: false, error: safeError(error) } };
   }
+}
+
+// ---------------------------------------------------------------------------
+// 阶段二首版：群内 @ 对话（长连接 → 会话/消息 → 管理后台历史记录）
+// ---------------------------------------------------------------------------
+
+export interface BotRuntimeConfig {
+  botName: string;
+  promptGuidance: string;
+  timezone: string;
+  model: {
+    provider: string;
+    model: string;
+    baseUrl: string;
+    apiKey: string;
+    temperature: number;
+    maxTokens: number;
+  };
+  feishu: {
+    appId: string;
+    appSecret: string;
+    domain: string;
+    botName: string;
+    botOpenId: string;
+  };
+  configUpdatedAt: string | null;
+}
+
+/** 机器人运行时配置（含解密后的密钥；只允许服务端内部使用，绝不返回前端/日志）。 */
+export async function getBotRuntimeConfig(): Promise<BotRuntimeConfig | null> {
+  const row = await ensureConfigRow();
+  const cfg = mapConfigPublic(row);
+  if (!cfg.feishu.appId || !cfg.feishu.hasAppSecret) return null;
+  const appSecret = decryptOrEmpty(s(row.feishuAppSecretCipher), '飞书 App Secret');
+  const apiKey = configHasModelKey(row) ? decryptOrEmpty(s(row.modelApiKeyCipher), 'DeepSeek API Key') : '';
+  return {
+    botName: cfg.botName,
+    promptGuidance: cfg.promptGuidance,
+    timezone: cfg.timezone,
+    model: {
+      provider: cfg.model.provider,
+      model: cfg.model.model,
+      baseUrl: cfg.model.baseUrl,
+      apiKey,
+      temperature: cfg.model.temperature,
+      maxTokens: cfg.model.maxTokens,
+    },
+    feishu: {
+      appId: cfg.feishu.appId,
+      appSecret,
+      domain: cfg.feishu.domain,
+      botName: cfg.feishu.botName,
+      botOpenId: cfg.feishu.botOpenId,
+    },
+    configUpdatedAt: s(row.lastSavedAt) || toIso(row.updated_at) || null,
+  };
+}
+
+/** 测试/长连接建连拿到机器人身份后写回配置（不刷新 lastSavedAt，不算用户保存）。 */
+export async function rememberFeishuBotIdentity(input: { botName?: string; botOpenId?: string }): Promise<void> {
+  const row = await ensureConfigRow();
+  const patch: Record<string, unknown> = {};
+  const name = trimmed(input.botName);
+  const openId = trimmed(input.botOpenId);
+  if (name && s(row.feishuBotName) !== name) patch.feishuBotName = name;
+  if (openId && s(row.feishuBotOpenId) !== openId) patch.feishuBotOpenId = openId;
+  if (Object.keys(patch).length) await eadaf.update('configUpdate', row.id, patch);
+}
+
+export async function findGroupRecordByChatId(chatId: string): Promise<EadafRow | null> {
+  if (!chatId) return null;
+  return eadaf.findOne('groupFind', { chatId });
+}
+
+const BOT_CONVERSATION_TYPE = 'group_chat';
+
+function conversationThreadKey(chatId: string): string {
+  return `chat:${chatId}`;
+}
+
+function normalizeParticipants(raw: unknown): ConversationParticipant[] {
+  return parseJsonList(raw)
+    .map((item: any) => ({
+      openId: String(item?.openId || item?.open_id || ''),
+      name: String(item?.name || ''),
+      role: item?.role === 'bot' ? ('bot' as const) : ('user' as const),
+    }))
+    .filter((item) => Boolean(item.openId));
+}
+
+function mergeParticipant(
+  list: ConversationParticipant[],
+  input: { openId: string; name: string; role: 'user' | 'bot' },
+): ConversationParticipant[] {
+  if (!input.openId) return list;
+  const next = [...list];
+  const index = next.findIndex((item) => item.openId === input.openId);
+  if (index >= 0) {
+    next[index] = { ...next[index], name: input.name || next[index].name, role: input.role };
+  } else {
+    next.push({ openId: input.openId, name: input.name || input.openId.slice(-6), role: input.role });
+  }
+  return next;
+}
+
+function mapConversationRow(
+  row: EadafRow,
+  opts: { groupName: string; lastMessage?: ConversationMessagePreviewInput | null },
+): ConversationItem {
+  const last = opts.lastMessage || null;
+  return {
+    id: s(row.id),
+    threadKey: s(row.threadKey),
+    chatId: s(row.chatId),
+    groupId: s(row.groupId),
+    groupName: opts.groupName || s(row.title) || s(row.chatId),
+    title: s(row.title) || `${opts.groupName || '项目群'} · 群内对话`,
+    type: s(row.type) || BOT_CONVERSATION_TYPE,
+    status: s(row.status) || 'active',
+    summary: s(row.summary),
+    messageCount: Math.max(0, toInt(row.messageCount, 0)),
+    participants: normalizeParticipants(row.participantsJson),
+    lastMessageAt: toIso(row.lastMessageAt) || toIso(row.created_at) || null,
+    createdAt: toIso(row.created_at) || toIso(row.lastMessageAt) || nowIso(),
+    lastMessage: last
+      ? {
+          content: last.content,
+          senderName: last.senderName,
+          senderType: last.senderType,
+          isAtBot: last.isAtBot,
+          sentAt: last.sentAt,
+        }
+      : null,
+  };
+}
+
+interface ConversationMessagePreviewInput {
+  content: string;
+  senderName: string;
+  senderType: string;
+  isAtBot: boolean;
+  sentAt: string | null;
+}
+
+function mapMessageRow(row: EadafRow): ConversationMessageItem {
+  const senderType = s(row.senderType) || 'user';
+  return {
+    id: s(row.id),
+    messageKey: s(row.messageKey),
+    conversationKey: s(row.conversationKey),
+    chatId: s(row.chatId),
+    senderOpenId: s(row.senderOpenId),
+    senderName: s(row.senderName) || (senderType === 'bot' ? '来报' : '群成员'),
+    senderType,
+    content: s(row.content),
+    messageType: s(row.messageType) || 'text',
+    isAtBot: toBool(row.isAtBot, false),
+    sentAt: toIso(row.sentAt) || toIso(row.created_at) || nowIso(),
+    direction: senderType === 'bot' ? 'outgoing' : 'incoming',
+  };
+}
+
+function messageTimeMs(row: EadafRow): number {
+  const iso = toIso(row.sentAt) || toIso(row.created_at);
+  const ms = iso ? new Date(iso).getTime() : 0;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function previewText(value: string, max = 180): string {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function messagePreviewFromRow(row: EadafRow): ConversationMessagePreviewInput {
+  return {
+    content: previewText(s(row.content)),
+    senderName: s(row.senderName) || (s(row.senderType) === 'bot' ? '来报' : '群成员'),
+    senderType: s(row.senderType) || 'user',
+    isAtBot: toBool(row.isAtBot, false),
+    sentAt: toIso(row.sentAt) || toIso(row.created_at) || null,
+  };
+}
+
+export async function ensureChatConversation(input: {
+  chatId: string;
+  groupId: string;
+  groupName: string;
+  senderOpenId?: string;
+  senderName?: string;
+}): Promise<EadafRow> {
+  const threadKey = conversationThreadKey(input.chatId);
+  const existing = await eadaf.findOne('conversationFind', { threadKey });
+  if (existing) return existing;
+  const now = nowIso();
+  const participants: ConversationParticipant[] = input.senderOpenId
+    ? [{ openId: input.senderOpenId, name: input.senderName || '群成员', role: 'user' }]
+    : [];
+  try {
+    return await eadaf.insert('conversationInsert', {
+      threadKey,
+      chatId: input.chatId,
+      groupId: input.groupId || '',
+      type: BOT_CONVERSATION_TYPE,
+      title: `${input.groupName || '项目群'} · 群内对话`,
+      status: 'active',
+      summary: '',
+      messageCount: 0,
+      participantsJson: packJsonList(participants),
+      linkedTaskIdsJson: packJsonList([]),
+      lastMessageAt: now,
+      createdByOpenId: input.senderOpenId || '',
+    });
+  } catch (error) {
+    const again = await eadaf.findOne('conversationFind', { threadKey });
+    if (again) return again;
+    throw error;
+  }
+}
+
+export interface IncomingBotMessageInput {
+  messageKey: string;
+  chatId: string;
+  groupId: string;
+  groupName: string;
+  senderOpenId: string;
+  senderName: string;
+  content: string;
+  messageType?: string;
+  isAtBot: boolean;
+  sentAt: string;
+  rawJson?: Record<string, unknown>;
+}
+
+export interface AppendBotMessageResult {
+  duplicate: boolean;
+  conversationId: string;
+  message: ConversationMessageItem | null;
+  conversationCreated: boolean;
+}
+
+/** 记录群成员 @ 来报 的入站消息（按 messageKey 幂等）；返回是否重复，供事件去重。 */
+export async function recordIncomingBotMessage(input: IncomingBotMessageInput): Promise<AppendBotMessageResult> {
+  const existing = await eadaf.findOne('messageFind', { messageKey: input.messageKey });
+  if (existing) {
+    return { duplicate: true, conversationId: s(existing.conversationKey), message: mapMessageRow(existing), conversationCreated: false };
+  }
+  const before = await eadaf.findOne('conversationFind', { threadKey: conversationThreadKey(input.chatId) });
+  const conversation = await ensureChatConversation({
+    chatId: input.chatId,
+    groupId: input.groupId,
+    groupName: input.groupName,
+    senderOpenId: input.senderOpenId,
+    senderName: input.senderName,
+  });
+  const inserted = await eadaf.insert('messageInsert', {
+    messageKey: input.messageKey,
+    conversationKey: s(conversation.threadKey),
+    chatId: input.chatId,
+    senderOpenId: input.senderOpenId,
+    senderName: input.senderName,
+    senderType: 'user',
+    content: input.content,
+    messageType: input.messageType || 'text',
+    isAtBot: input.isAtBot,
+    sentAt: input.sentAt,
+    rawJson: input.rawJson || {},
+  });
+  const fresh = (await eadaf.findById('conversationFindById', s(conversation.id))) || conversation;
+  const participants = mergeParticipant(normalizeParticipants(fresh.participantsJson), {
+    openId: input.senderOpenId,
+    name: input.senderName,
+    role: 'user',
+  });
+  const lastMs = Math.max(messageTimeMs(fresh), new Date(input.sentAt).getTime() || 0);
+  await eadaf.update('conversationUpdate', s(fresh.id), {
+    messageCount: Math.max(0, toInt(fresh.messageCount, 0)) + 1,
+    lastMessageAt: new Date(lastMs).toISOString(),
+    participantsJson: packJsonList(participants),
+    status: 'active',
+  });
+  return {
+    duplicate: false,
+    conversationId: s(fresh.id),
+    message: mapMessageRow(inserted),
+    conversationCreated: !before,
+  };
+}
+
+export interface OutgoingBotMessageInput {
+  messageKey: string;
+  chatId: string;
+  groupId: string;
+  groupName: string;
+  senderOpenId: string;
+  senderName: string;
+  content: string;
+  sentAt: string;
+  replyToMessageId?: string;
+  model?: string;
+  rawJson?: Record<string, unknown>;
+}
+
+/** 记录来报发到群里的回复（messageKey=飞书返回的 message_id）。 */
+export async function recordOutgoingBotMessage(input: OutgoingBotMessageInput): Promise<AppendBotMessageResult> {
+  const existing = await eadaf.findOne('messageFind', { messageKey: input.messageKey });
+  if (existing) {
+    return { duplicate: true, conversationId: s(existing.conversationKey), message: mapMessageRow(existing), conversationCreated: false };
+  }
+  const before = await eadaf.findOne('conversationFind', { threadKey: conversationThreadKey(input.chatId) });
+  const conversation = await ensureChatConversation({
+    chatId: input.chatId,
+    groupId: input.groupId,
+    groupName: input.groupName,
+  });
+  const inserted = await eadaf.insert('messageInsert', {
+    messageKey: input.messageKey,
+    conversationKey: s(conversation.threadKey),
+    chatId: input.chatId,
+    senderOpenId: input.senderOpenId,
+    senderName: input.senderName,
+    senderType: 'bot',
+    content: input.content,
+    messageType: 'text',
+    isAtBot: false,
+    sentAt: input.sentAt,
+    rawJson: {
+      ...(input.rawJson || {}),
+      ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+      ...(input.model ? { model: input.model } : {}),
+    },
+  });
+  const fresh = (await eadaf.findById('conversationFindById', s(conversation.id))) || conversation;
+  const participants = mergeParticipant(normalizeParticipants(fresh.participantsJson), {
+    openId: input.senderOpenId,
+    name: input.senderName,
+    role: 'bot',
+  });
+  const lastMs = Math.max(messageTimeMs(fresh), new Date(input.sentAt).getTime() || 0);
+  await eadaf.update('conversationUpdate', s(fresh.id), {
+    messageCount: Math.max(0, toInt(fresh.messageCount, 0)) + 1,
+    lastMessageAt: new Date(lastMs).toISOString(),
+    participantsJson: packJsonList(participants),
+    summary: previewText(input.content, 300),
+    status: 'active',
+  });
+  return {
+    duplicate: false,
+    conversationId: s(fresh.id),
+    message: mapMessageRow(inserted),
+    conversationCreated: !before,
+  };
+}
+
+export interface ConversationListQuery {
+  page: number;
+  pageSize: number;
+  groupId?: string;
+  q?: string;
+}
+
+export type ConversationListData = Omit<ConversationListResponse, 'connection' | 'now'>;
+
+export async function listConversations(query: ConversationListQuery): Promise<ConversationListData> {
+  const [convRows, groupRows, messageRows] = await Promise.all([
+    eadaf.findAll('conversationFind'),
+    eadaf.findAll('groupFind'),
+    eadaf.findAll('messageFind'),
+  ]);
+  const groupsByChat = new Map(groupRows.map((row) => [s(row.chatId), row]));
+  const groupsById = new Map(groupRows.map((row) => [s(row.id), row]));
+  const messagesByConv = new Map<string, EadafRow[]>();
+  for (const row of messageRows) {
+    const key = s(row.conversationKey);
+    const list = messagesByConv.get(key) || [];
+    list.push(row);
+    messagesByConv.set(key, list);
+  }
+  const groupNameOf = (row: EadafRow): string => {
+    const group = groupsById.get(s(row.groupId)) || groupsByChat.get(s(row.chatId));
+    return trimmed(group?.projectName) || trimmed(group?.name) || trimmed(row.title) || s(row.chatId);
+  };
+  const all: ConversationItem[] = convRows.map((row) => {
+    const msgs = (messagesByConv.get(s(row.threadKey)) || [...messagesByConv.values()].flat().filter((m) => s(m.conversationKey) === s(row.threadKey))).sort(
+      (a, b) => messageTimeMs(a) - messageTimeMs(b),
+    );
+    const lastRow = msgs.length ? msgs[msgs.length - 1] : null;
+    const mapped = mapConversationRow(row, {
+      groupName: groupNameOf(row),
+      lastMessage: lastRow ? messagePreviewFromRow(lastRow) : null,
+    });
+    return {
+      ...mapped,
+      messageCount: Math.max(mapped.messageCount, msgs.length),
+    };
+  });
+  let filtered = all;
+  if (query.groupId) filtered = filtered.filter((item) => item.groupId === query.groupId);
+  const needle = (query.q || '').trim().toLowerCase();
+  if (needle) {
+    filtered = filtered.filter((item) => {
+      const haystack = [
+        item.title,
+        item.groupName,
+        item.summary,
+        item.lastMessage?.content || '',
+        ...item.participants.map((p) => p.name),
+      ]
+        .join('\n')
+        .toLowerCase();
+      return haystack.includes(needle);
+    });
+  }
+  filtered.sort((a, b) => {
+    const diff = new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime();
+    return diff || a.title.localeCompare(b.title, 'zh-CN');
+  });
+  const convIds = new Set(filtered.map((item) => item.threadKey));
+  let incoming = 0;
+  let outgoing = 0;
+  let totalMessages = 0;
+  for (const row of messageRows) {
+    if (!convIds.has(s(row.conversationKey))) continue;
+    totalMessages += 1;
+    if (s(row.senderType) === 'bot') outgoing += 1;
+    else incoming += 1;
+  }
+  const paged = paginate(filtered, query.page, query.pageSize);
+  return {
+    items: paged.items,
+    pagination: paged.pagination,
+    summary: { conversations: filtered.length, messages: totalMessages, incoming, outgoing },
+    groups: groupRows
+      .map((row) => ({ id: s(row.id), projectName: trimmed(row.projectName) || trimmed(row.name) || s(row.chatId) }))
+      .sort((a, b) => a.projectName.localeCompare(b.projectName, 'zh-CN')),
+  };
+}
+
+export interface ConversationMessagesQuery {
+  page: number;
+  pageSize: number;
+  direction?: 'all' | 'incoming' | 'outgoing' | 'at';
+  q?: string;
+}
+
+export async function getConversationMessages(id: string, query: ConversationMessagesQuery): Promise<ConversationMessagesResponse> {
+  const row = await eadaf.findById('conversationFindById', id);
+  if (!row) throw new HttpError(404, 'CONVERSATION_NOT_FOUND', '对话记录不存在');
+  const [groupRows, messageRows] = await Promise.all([
+    eadaf.findAll('groupFind'),
+    eadaf.findAll('messageFind', { conversationKey: s(row.threadKey) }),
+  ]);
+  const group = groupRows.find((g) => s(g.id) === s(row.groupId)) || groupRows.find((g) => s(g.chatId) === s(row.chatId));
+  const groupName = trimmed(group?.projectName) || trimmed(group?.name) || trimmed(row.title) || s(row.chatId);
+  const all = messageRows.map(mapMessageRow).sort((a, b) => {
+    const diff = new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime();
+    return diff || a.id.localeCompare(b.id);
+  });
+  let filtered = all;
+  if (query.direction === 'incoming') filtered = filtered.filter((item) => item.direction === 'incoming');
+  else if (query.direction === 'outgoing') filtered = filtered.filter((item) => item.direction === 'outgoing');
+  else if (query.direction === 'at') filtered = filtered.filter((item) => item.direction === 'incoming' && item.isAtBot);
+  const needle = (query.q || '').trim().toLowerCase();
+  if (needle) {
+    filtered = filtered.filter((item) => `${item.content}\n${item.senderName}`.toLowerCase().includes(needle));
+  }
+  const paged = paginate(filtered, query.page, query.pageSize);
+  const lastRow = [...all].sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime())[0] || null;
+  const conversation = mapConversationRow(row, {
+    groupName,
+    lastMessage: lastRow
+      ? {
+          content: previewText(lastRow.content),
+          senderName: lastRow.senderName,
+          senderType: lastRow.senderType,
+          isAtBot: lastRow.isAtBot,
+          sentAt: lastRow.sentAt,
+        }
+      : null,
+  });
+  conversation.messageCount = Math.max(conversation.messageCount, all.length);
+  return { conversation, items: paged.items, pagination: paged.pagination };
+}
+
+/** 供机器人构造函数上下文：会话最近 N 条消息（时间升序）。 */
+export async function recentConversationMessages(conversationKey: string, limit = 12): Promise<ConversationMessageItem[]> {
+  const rows = await eadaf.findAll('messageFind', { conversationKey });
+  return rows
+    .map(mapMessageRow)
+    .sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime())
+    .slice(-Math.max(1, limit));
 }
 
 export function getAppMeta(now = new Date()): {

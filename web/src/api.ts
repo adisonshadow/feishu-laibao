@@ -8,6 +8,8 @@ import type {
   AutomationResponse,
   ConfigResponse,
   ConfigUpdateInput,
+  ConversationListResponse,
+  ConversationMessagesResponse,
   DashboardData,
   GroupCreateInput,
   GroupDetailResponse,
@@ -189,6 +191,22 @@ export interface ArchiveQuery {
 export interface AuditQuery {
   page?: number;
   pageSize?: number;
+}
+
+export interface ConversationQuery {
+  page?: number;
+  pageSize?: number;
+  groupId?: string;
+  q?: string;
+}
+
+export type ConversationDirection = 'all' | 'incoming' | 'outgoing' | 'at';
+
+export interface ConversationMessageQuery {
+  page?: number;
+  pageSize?: number;
+  direction?: ConversationDirection;
+  q?: string;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -380,6 +398,23 @@ export async function getAutomation(): Promise<AutomationResponse> {
 export async function getAuditLogs(query: AuditQuery = {}): Promise<{ items: AuditLogItem[]; pagination: Pagination }> {
   return apiRequest<{ items: AuditLogItem[]; pagination: Pagination }>(
     `/api/admin/audit-logs${buildQueryString({ ...query })}`,
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 历史对话记录（群内 @ 来报 与 来报回复）                                       */
+/* -------------------------------------------------------------------------- */
+
+export async function getConversations(query: ConversationQuery = {}): Promise<ConversationListResponse> {
+  return apiRequest<ConversationListResponse>(`/api/admin/conversations${buildQueryString({ ...query })}`);
+}
+
+export async function getConversationMessages(
+  id: string,
+  query: ConversationMessageQuery = {},
+): Promise<ConversationMessagesResponse> {
+  return apiRequest<ConversationMessagesResponse>(
+    `/api/admin/conversations/${encodeURIComponent(id)}/messages${buildQueryString({ ...query })}`,
   );
 }
 

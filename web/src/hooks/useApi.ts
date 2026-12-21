@@ -13,6 +13,8 @@ export interface UseApiResult<T> {
 
 interface UseApiOptions {
   enabled?: boolean;
+  /** 依赖变化（筛选/翻页）时保留旧数据，避免整块闪回骨架；首次加载仍会显示骨架 */
+  keepPreviousData?: boolean;
 }
 
 /**
@@ -24,8 +26,11 @@ interface UseApiOptions {
  */
 export function useApi<T>(loader: () => Promise<T>, deps: unknown[], options: UseApiOptions = {}): UseApiResult<T> {
   const enabled = options.enabled ?? true;
+  const keepPreviousData = options.keepPreviousData ?? false;
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
+  const keepPreviousRef = useRef(keepPreviousData);
+  keepPreviousRef.current = keepPreviousData;
 
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<ApiError | null>(null);
@@ -42,7 +47,7 @@ export function useApi<T>(loader: () => Promise<T>, deps: unknown[], options: Us
     let alive = true;
     if (lastKeyRef.current !== depsKey) {
       lastKeyRef.current = depsKey;
-      setData(undefined);
+      if (!keepPreviousRef.current) setData(undefined);
     }
     setLoading(true);
     setError(null);

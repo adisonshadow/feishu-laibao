@@ -900,10 +900,10 @@ export function ConfigPage() {
     : '尚未配置，请输入 App Secret';
   const verificationPlaceholder = config.feishu.hasVerificationToken
     ? `${config.feishu.verificationTokenMask || '••••••••'}（留空保持不变）`
-    : '未填写（使用默认长连接时无需）';
+    : '未填写（使用长连接时无需）';
   const encryptKeyPlaceholder = config.feishu.hasEncryptKey
     ? `${config.feishu.encryptKeyMask || '••••••••'}（留空保持不变）`
-    : '未填写（使用默认长连接时无需）';
+    : '未填写（使用长连接时无需）';
 
   const weeklyLabel = runtime.weeklyBriefLabel || WEEKLY_BRIEF_LABEL;
   const archiveScheduleLabel =
@@ -1388,7 +1388,7 @@ export function ConfigPage() {
               code="FEISHU APP & EVENT ACCESS"
               id="cfg-feishu-title"
               title="飞书应用与事件接入"
-              description="填写自建应用的 App ID 与 App Secret，让系统能代表机器人调用飞书。阶段二默认通过飞书官方 SDK 长连接接收事件，无需公网回调地址；Verification Token 与 Encrypt Key 改为可选的 Webhook 兼容参数。"
+              description="填写自建应用的 App ID 与 App Secret，让系统能代表机器人调用飞书。飞书长连接已启用：通过飞书官方 SDK 长连接接收群内 @ 消息与事件，无需公网回调地址；Verification Token 与 Encrypt Key 为可选的 Webhook 兼容参数。"
               status={
                 status.feishuReady && status.webhookReady ? (
                   <span className="section-status section-status--ok">
@@ -1470,25 +1470,25 @@ export function ConfigPage() {
                   <span className="event-card__icon" aria-hidden="true">
                     <SyncOutlined />
                   </span>
-                  <h3>事件接入 · 长连接模式（默认）</h3>
+                  <h3>事件接入 · 长连接模式</h3>
                   <Badge tone="primary" icon={<SyncOutlined />} size="sm">
-                    默认长连接
+                    长连接
                   </Badge>
-                  <Badge tone="amber" icon={<ClockCircleOutlined />} size="sm">
-                    阶段二启用
+                  <Badge tone="mint" icon={<CheckCircleFilled />} size="sm">
+                    已启用
                   </Badge>
                 </div>
                 <p className="event-card__desc">
-                  阶段二默认通过飞书官方 SDK <strong>长连接</strong>接收群消息与 @ 事件，无需公网域名、无需回调地址；只要 App ID 与 App Secret 配置完成，事件接入即视为就绪。
+                  已启用飞书官方 SDK <strong>长连接</strong>接收群消息与 @ 事件，无需公网域名、无需回调地址；配置 App ID 与 App Secret，并按下方清单完成权限与事件订阅后，即可在群里 @来报 提问并收到回复。
                 </p>
                 <div className={cn('event-card__status', status.webhookReady ? 'is-ok' : 'is-pending')}>
                   {status.webhookReady ? (
                     <>
-                      <CheckCircleFilled aria-hidden="true" /> 事件接入已就绪：配置飞书应用凭据后，长连接即可使用
+                      <CheckCircleFilled aria-hidden="true" /> 事件接入已就绪：App ID 与 App Secret 已配置，长连接已启用
                     </>
                   ) : (
                     <>
-                      <ExclamationCircleFilled aria-hidden="true" /> 填写 App ID 与 App Secret 后，长连接事件接入即可使用
+                      <ExclamationCircleFilled aria-hidden="true" /> 填写 App ID 与 App Secret 后，长连接即可启用
                     </>
                   )}
                   {runtime.webhookParamsReady ? (
@@ -1503,6 +1503,55 @@ export function ConfigPage() {
                 </div>
               </div>
 
+              <div className="event-perms">
+                <div className="event-perms__head">
+                  <span className="event-perms__icon" aria-hidden="true">
+                    <SafetyCertificateOutlined />
+                  </span>
+                  <div>
+                    <div className="event-perms__title">已启用 · 当前所需权限与事件订阅</div>
+                    <p>长连接已上线：按下列清单在飞书开放平台开通权限并发布版本后，即可在群里 @来报 提问并收到回复。</p>
+                  </div>
+                </div>
+                <div className="event-perms__grid">
+                  <div className="event-perms__item event-perms__item--required">
+                    <span className="event-perms__tag event-perms__tag--required">必需</span>
+                    <div>
+                      <code className="mono">im:message:send_as_bot</code>
+                      <p>以机器人身份发送消息与回复</p>
+                    </div>
+                  </div>
+                  <div className="event-perms__item event-perms__item--required">
+                    <span className="event-perms__tag event-perms__tag--required">必需</span>
+                    <div>
+                      <code className="mono">im:message.group_at_msg:readonly</code>
+                      <p>读取群内 @来报 的消息，记录历史对话</p>
+                    </div>
+                  </div>
+                  <div className="event-perms__item">
+                    <span className="event-perms__tag event-perms__tag--soft">建议</span>
+                    <div>
+                      <code className="mono">im:chat:readonly</code>
+                      <p>读取群信息，用于显示群成员姓名</p>
+                    </div>
+                  </div>
+                  <div className="event-perms__item">
+                    <span className="event-perms__tag event-perms__tag--soft">建议</span>
+                    <div>
+                      <code className="mono">bitable:app</code>
+                      <p>后续多维表格同步能力使用</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="event-perms__event">
+                  <span className="event-perms__tag event-perms__tag--event">事件订阅</span>
+                  <span>
+                    飞书开放平台 → 事件与回调 → 使用长连接接收事件 → 添加 <code className="mono">im.message.receive_v1</code> →
+                    创建并发布应用版本；<strong>无需公网回调地址</strong>。
+                  </span>
+                </div>
+              </div>
+
               <div className="webhook-params">
                 <div className="webhook-params__head">
                   <div className="webhook-params__title">
@@ -1513,7 +1562,7 @@ export function ConfigPage() {
                     </Badge>
                   </div>
                   <p>
-                    使用默认长连接时<strong>无需填写</strong>；仅当后续改用 Webhook 事件回调时，才需要补齐 Verification Token 与 Encrypt Key。留空不会影响配置就绪，也不会覆盖已保存的值。
+                    使用长连接时<strong>无需填写</strong>；仅当后续改用 Webhook 事件回调时，才需要补齐 Verification Token 与 Encrypt Key。留空不会影响配置就绪，也不会覆盖已保存的值。
                   </p>
                 </div>
                 <div className="config-grid">
@@ -1529,7 +1578,7 @@ export function ConfigPage() {
                             当前已配置：<code className="mono secret-mask">{config.feishu.verificationTokenMask || '••••••••'}</code> · 留空保持不变。
                           </>
                         ) : (
-                          '默认长连接无需填写；改用 Webhook 事件回调时再补。'
+                          '使用长连接时无需填写；改用 Webhook 事件回调时再补。'
                         )
                       }
                     >
@@ -1557,7 +1606,7 @@ export function ConfigPage() {
                             当前已配置：<code className="mono secret-mask">{config.feishu.encryptKeyMask || '••••••••'}</code> · 留空保持不变。
                           </>
                         ) : (
-                          '默认长连接无需填写；改用 Webhook 事件回调时再补。'
+                          '使用长连接时无需填写；改用 Webhook 事件回调时再补。'
                         )
                       }
                     >
@@ -1599,7 +1648,7 @@ export function ConfigPage() {
                 ) : (
                   <div className="callback-box__missing">
                     <InfoCircleOutlined aria-hidden="true" />
-                    尚未配置 PUBLIC_BASE_URL，无法生成公网备用地址。<strong>默认长连接模式不需要该地址</strong>；如改用 Webhook，请在部署环境中配置 PUBLIC_BASE_URL 后重启服务。
+                    尚未配置 PUBLIC_BASE_URL，无法生成公网备用地址。<strong>长连接模式不需要该地址</strong>；如改用 Webhook，请在部署环境中配置 PUBLIC_BASE_URL 后重启服务。
                   </div>
                 )}
                 <div className="callback-box__path">
@@ -1619,7 +1668,16 @@ export function ConfigPage() {
                     <strong>App ID / App Secret</strong>：飞书开放平台 → 应用 → 凭证与基础信息；两者均为必填，用于获取租户访问令牌与调用机器人接口。
                   </li>
                   <li>
-                    <strong>事件接入</strong>：阶段二启用飞书官方 SDK 长连接，无需公网回调；请在开放平台开启机器人能力，并在应用发布后把机器人拉进目标群。
+                    <strong>必需权限</strong>：<code className="mono">im:message:send_as_bot</code>（以机器人身份发消息）、
+                    <code className="mono">im:message.group_at_msg:readonly</code>（读取群内 @ 消息）。
+                  </li>
+                  <li>
+                    <strong>建议权限</strong>：<code className="mono">im:chat:readonly</code>（显示群成员姓名）、
+                    <code className="mono">bitable:app</code>（后续多维表格）。
+                  </li>
+                  <li>
+                    <strong>事件订阅（已启用）</strong>：事件与回调 → 使用长连接接收事件 → 添加{' '}
+                    <code className="mono">im.message.receive_v1</code> → 创建并发布应用版本；无需公网回调地址。请把机器人拉进目标群。
                   </li>
                   <li>
                     <strong>Webhook 兼容参数</strong>：Verification Token / Encrypt Key 为可选项，仅改用 Webhook 事件回调时需要。
@@ -1674,7 +1732,7 @@ export function ConfigPage() {
                 </Field>
                 <div className="advanced-panel__note">
                   <InfoCircleOutlined aria-hidden="true" />
-                  修改开放平台地址会影响飞书凭据测试与阶段二的所有飞书 API 调用，请确认网关兼容后再保存。
+                  修改开放平台地址会影响飞书凭据测试与所有飞书 API 调用，请确认网关兼容后再保存。
                 </div>
               </div>
             ) : null}
@@ -2055,7 +2113,7 @@ export function ConfigPage() {
                   上线前检查
                 </h2>
                 <p className="config-section__desc">
-                  由服务端根据已保存的配置实时计算：模型、飞书应用凭据、事件接入与项目群四项全部就绪后，阶段二即可启用机器人。这里没有「手动标记完成」按钮，请按实际配置补齐。
+                  由服务端根据已保存的配置实时计算：模型、飞书应用凭据、事件接入与项目群四项全部就绪后，即可在飞书群内 @来报 使用；周报、提醒与归档等定时能力将在后续启用。这里没有「手动标记完成」按钮，请按实际配置补齐。
                 </p>
               </div>
               <div className={cn('config-guide__score', doneCount === totalSteps && 'is-complete')}>
@@ -2072,7 +2130,7 @@ export function ConfigPage() {
 
             {doneCount === totalSteps ? (
               <Notice tone="success" title="配置已全部就绪">
-                模型、飞书应用与事件接入、项目群均已配置完成。阶段二启用调度器后，AI 项目经理即可自动发送周报、执行提醒与归档。
+                模型、飞书应用与事件接入、项目群均已配置完成。现在可以在飞书群内 @来报 提问并收到回复；周报、提醒与归档等定时能力将在后续启用。
               </Notice>
             ) : (
               <div className="config-guide__pending-note">
@@ -2098,7 +2156,7 @@ export function ConfigPage() {
                     <div className="readiness-item__detail">
                       {step.detail}
                       {step.key === 'webhook' && runtime.eventTransport === 'long_connection' ? (
-                        <span className="readiness-item__tag">默认长连接 · 无需公网回调</span>
+                        <span className="readiness-item__tag">长连接已启用 · 无需公网回调</span>
                       ) : null}
                     </div>
                   </div>

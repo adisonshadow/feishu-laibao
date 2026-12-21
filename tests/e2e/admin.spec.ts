@@ -125,6 +125,12 @@ test('总览与核心页面只读走查（群组/任务/存档/自动化/配置/
     await expect(drawer).toBeHidden();
   }
 
+  // 历史对话记录（@来报 与 来报回复；空态或已有数据都应可打开）
+  await page.locator('.app-sidebar').getByRole('link', { name: /历史对话/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '历史对话记录' })).toBeVisible();
+  await expect(page.getByText(/长连接/).first()).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('conversations.png'), fullPage: true });
+
   // 自动化（阶段二计划标注）
   await page.locator('.app-sidebar').getByRole('link', { name: /自动化/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: '自动化与运行记录' })).toBeVisible();

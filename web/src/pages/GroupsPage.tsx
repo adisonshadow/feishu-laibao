@@ -241,7 +241,7 @@ export function GroupsPage() {
           <EmptyState
             variant="groups"
             title="还没有接入项目群"
-            description="用飞书会话 ID（oc_…）接入第一个项目群。接入后，你可以维护项目资料与管理员，并在阶段二让 AI 项目经理进群整理任务、发送周报。"
+            description="用飞书会话 ID（oc_…）接入第一个项目群。接入后，你可以维护项目资料与管理员，并让 AI 项目经理在群内 @ 回复；周报、提醒与归档等定时能力将在后续启用。"
             actions={
               <>
                 <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openCreate}>
@@ -477,7 +477,7 @@ export function GroupsPage() {
           {filtered.length > 0 ? (
             <div className="list-footnote">
               <InfoCircleOutlined aria-hidden="true" />
-              群主与管理员 Open ID 用于阶段二在群内 @ 确认事项；多维表格链接仅作为快捷入口，不会在后台直接修改表格数据。
+              群主与管理员 Open ID 用于后续任务确认等群内提醒；多维表格链接仅作为快捷入口，不会在后台直接修改表格数据。
             </div>
           ) : null}
         </>

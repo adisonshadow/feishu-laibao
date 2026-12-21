@@ -28,6 +28,8 @@ import {
   auditQuerySchema,
   batchQuerySchema,
   configUpdateSchema,
+  conversationListQuerySchema,
+  conversationMessagesQuerySchema,
   groupCreateSchema,
   groupUpdateSchema,
   loginSchema,
@@ -45,6 +47,7 @@ import {
   getArchiveDetail,
   getAutomation,
   getConfigResponse,
+  getConversationMessages,
   getDashboard,
   getGroupDetail,
   getTaskDetail,
@@ -52,6 +55,7 @@ import {
   listArchiveBatches,
   listArchives,
   listAuditLogs,
+  listConversations,
   listGroups,
   listRuns,
   listTasks,
@@ -63,6 +67,7 @@ import {
   updateConfig,
   updateGroup,
 } from './store';
+import { getBotConnectionInfo, refreshBotConnection } from './bot';
 
 function clientIp(req: Request): string {
   return String(req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -194,6 +199,8 @@ export function createApp() {
   app.put('/api/admin/config', async (req, res) => {
     const input = configUpdateSchema.parse(req.body);
     const data = await updateConfig(input, req.auth!.username, clientIp(req));
+    // 飞书凭据/域名变化后，长连接需要按新配置重连；失败不阻塞配置保存响应。
+    void refreshBotConnection('config-update');
     res.json({ data });
   });
 
@@ -206,6 +213,7 @@ export function createApp() {
   app.post('/api/admin/config/test-feishu', async (req, res) => {
     const input = testFeishuSchema.parse(req.body || {});
     const data = await testFeishu(input, req.auth!.username, clientIp(req));
+    void refreshBotConnection('feishu-test');
     res.json({ data });
   });
 
@@ -308,6 +316,19 @@ export function createApp() {
 
   app.get('/api/admin/automation', async (_req, res) => {
     res.json({ data: await getAutomation() });
+  });
+
+  // 阶段二首版：群内 @ 来报 与 来报回复的历史对话记录
+  app.get('/api/admin/conversations', async (req, res) => {
+    const query = conversationListQuerySchema.parse(req.query);
+    const data = await listConversations(query);
+    res.json({ data: { ...data, connection: getBotConnectionInfo(), now: new Date().toISOString() } });
+  });
+
+  app.get('/api/admin/conversations/:id/messages', async (req, res) => {
+    assertUuidParam(req.params.id, 'CONVERSATION_NOT_FOUND', '对话记录不存在');
+    const query = conversationMessagesQuerySchema.parse(req.query);
+    res.json({ data: await getConversationMessages(req.params.id, query) });
   });
 
   // API 404（避免被 SPA fallback 吞掉）

@@ -328,7 +328,7 @@ export function LoginPage() {
           <span className="login-panel__foot-sep" aria-hidden="true" />
           <span>Asia/Shanghai</span>
           <span className="login-panel__foot-sep" aria-hidden="true" />
-          <span>阶段一 · 管理后台</span>
+          <span>来报 · 管理后台</span>
         </div>
       </section>
     </div>
