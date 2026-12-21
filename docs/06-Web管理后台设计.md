@@ -1,0 +1,367 @@
+# 06 · Web 管理后台设计
+
+> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：v1.0 · 编写日期：2026-12-21
+> 事实来源（2026-12-21 核对）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/schemas.ts`、`server/store.ts`、`shared/types.ts`、`shared/constants.ts` 为准。
+> 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案已更名为「**来报**」（全称「来报 · 飞书 AI 虚拟项目经理」）。**本文件的配色/字号来自 `theme.ts` 与页面结构；最终公网 QA 已通过**：e2e-main 171/171（时间戳修复后新增 8 项；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172；详见 [08-测试与验收清单.md](./08-测试与验收清单.md) 与 [10-QA验收报告.md](./10-QA验收报告.md)。阶段二相关入口仅预留，不得写成已实现。
+
+## 1. 信息架构与路由
+
+路由定义见 `web/src/App.tsx`；导航见 `AppShell.tsx` 的 `MAIN_NAV`/`SYSTEM_NAV`。
+
+| 路由 | 页面组件 | 导航名称 | 面包屑 | 访问控制 | 说明 |
+|---|---|---|---|---|---|
+| `/login` | `LoginPage` | —（独立全屏布局） | — | 公开；已登录访问会 `Navigate` 到 `redirect`（默认 `/`） | 管理员登录；`?redirect=<站内路径>` 登录后回跳（`sanitizeRedirect` 防开放重定向）；`location.state.loggedOut` 显示已退出提示 |
+| `/` | `DashboardPage` | **总览**（工作台） | 工作台 / 总览 | 需登录（`RequireAuth` → `AppShell`） | “项目作战室”：配置就绪度、KPI、任务脉搏、即将到期、最近归档、最近动态、群速览、自动化策略 |
+| `/groups` | `GroupsPage` | **项目群组** | 工作台 / 项目群组 | 需登录 | 群组列表/状态 Tab/搜索/接入/编辑/状态切换；`?new=1` 自动打开接入弹窗 |
+| `/groups/:id` | `GroupDetailPage` | 项目群组 → 详情 | 项目群组 / 群组详情 | 需登录 | 项目头图、Chat ID/管理员/多维表格、统计、任务/归档/运行/周报、编辑、测试消息、状态切换 |
+| `/tasks` | `TasksPage` | **项目任务** | 工作台 / 项目任务 | 需登录 | 跨群只读任务列表：状态 Tab、搜索、群组、排序、分页、详情抽屉 |
+| `/archives` | `ArchivesPage` | **历史存档** | 工作台 / 历史任务存档 | 需登录 | 保留期/已归档/归档失败/归档批次视图、筛选、详情抽屉、下载 JSONL、CSV 导出 |
+| `/automation` | `AutomationPage` | **自动化**（系统） | 系统 / 自动化 | 需登录 | 4 项运行策略 + 运行记录 + 归档批次 + 周报记录 + 审计日志（最近 8 条） |
+| `/config` | `ConfigPage` | **配置中心**（系统） | 系统 / 配置中心 | 需登录 | 三段：模型服务 / 飞书应用与事件接入 / 运行规则；`?section=` 支持 `model` / `feishu` / `rules` 定位 |
+| `*`（未匹配，登录后壳内） | `NotFoundPage` | — | 工作台 / 页面未找到 | 需登录 | “这个页面走丢了”；返回总览 |
+| `/404` | — | — | — | — | `Navigate` 到 `/not-found`（该路径会落到 `*` → NotFoundPage） |
+
+**导航结构（侧栏）**
+
+- 工作台：总览（`/`，end）、项目群组（`/groups`）、项目任务（`/tasks`）、历史存档（`/archives`）
+- 系统：自动化（`/automation`）、配置中心（`/config`；未就绪时显示“待配置”徽标）
+- 侧栏底部：EADAF 数据引擎状态（检测中 / 已连接 / 数据引擎异常 / 服务不可达，来源 `GET /healthz`）、管理员头像/显示名/角色 + 环境标签（生产环境/开发环境）、退出登录；`来报 · 飞书 AI 虚拟项目经理` 脚注。
+- 顶栏/面包屑：按路由生成“工作台 / 群组详情”等；移动端汉堡按钮打开 `Drawer` 导航（`mobile-nav-drawer`）；有 `skip-link` 直达 `#main-content`。
+- 全屏兜底：`AppErrorBoundary`（渲染错误时显示友好错误与重载）；`AuthSplash`（启动校验登录态时）；`AuthProvider` 监听 `fspm:unauthorized` 事件（任意管理接口 401 → 匿名态 → `RequireAuth` 带 `redirect` 回登录）。
+
+**当前阶段没有独立 `audit` 页面**：审计日志以“最近动态”出现在总览、完整列表出现在自动化页（`getAuditLogs({page:1,pageSize:8})`）；接口 `/api/admin/audit-logs` 支持分页。后续如需独立审计页再加路由。
+
+## 2. 设计语言与组件
+
+### 2.1 视觉方向
+
+“**AI 项目经理控制台**”：深海军蓝侧栏 + 冷调浅色画布 + 靛蓝主色 + 琥珀/珊瑚预警；关键数据大字号 + 清晰层级；状态用“图标/文字 + 颜色”双编码；用留白、卡片与细分隔线，不用重边框堆叠；空态给“下一步做什么”的操作指引，**不伪造业务数据**。
+
+### 2.2 设计 Token（`web/src/theme.ts`，Ant Design `ThemeConfig`）
+
+| 类别 | Token / 值 |
+|---|---|
+| 主色/信息 | `colorPrimary` / `colorInfo`: `#335CFF`；选中背景 `#EEF2FF`；选中文字 `#2449E6`；hover 边框 `#7D96FF` |
+| 成功/警告/错误 | `colorSuccess: #12B76A`；`colorWarning: #F59E0B`；`colorError: #F26B5B` |
+| 文字 | 主 `#0E1A32`；次 `#5B6B85`；三级 `#8794A9`；四级 `#A7B2C4` |
+| 边框/填充 | `colorBorder: #D8DFEC`；`colorBorderSecondary: #E9EDF5`；`colorFillAlter: #F7F9FC`；`colorFillSecondary: #F1F4F9`；`colorFillTertiary: #F6F8FB` |
+| 背景 | 布局 `#F4F6FA`；容器 `#FFFFFF`；浮层 `#FFFFFF` |
+| 圆角 | 基础 12；大 18（Modal 22）；小 9；按钮/输入 9–12 |
+| 尺寸 | `controlHeight: 40`；`controlHeightLG: 46`；`controlHeightSM: 32` |
+| 字体 | `PingFang SC` → `HarmonyOS Sans SC` → `Microsoft YaHei UI` → `Microsoft YaHei` → `Noto Sans SC` → `Segoe UI` → `system-ui`；14px / 行高 1.6；数字建议 `tabular-nums` |
+| 阴影 | `0 10px 32px -16px rgba(15,27,51,.22)`；浮层 `0 18px 44px -18px …` |
+| 动效 | `motionDurationMid: 0.18s`；页面进入/卡片错峰出现（页面 class `page-enter`、`animationDelay`）；应尊重 `prefers-reduced-motion` |
+| 主题 | AntD `cssVar.prefix: 'fspm'`、`locale=zh_CN`、`wireframe: false`；组件级覆盖：Button 加粗/主按钮投影，Input/Select focus 光环，Table 无表头分割/行 hover `#F7F9FF`，Segmented 白色滑块等 |
+
+> 侧栏深色、卡片/空态插画、具体背景渐变等由 `web/src/styles/*.css` 实现；**最终色值/间距以 CSS 为准**。本表是 `theme.ts` 的已落盘 token。
+
+### 2.3 通用组件（`web/src/components/`）
+
+| 组件 | 用途/要点 |
+|---|---|
+| `AppShell` | 侧栏+顶栏+内容区；健康状态轮询（`fetchHealth`）；待配置徽标（`getConfig`）；移动端 Drawer；退出确认；面包屑；搜索/通知类入口按实际实现 |
+| `PageHeader` | 页面 eyebrow/标题/描述/右侧操作/额外 meta（统一样式） |
+| `ui.tsx` | `StatCard`、`Badge`、`Notice`、`EmptyState`、`ErrorState`、`PageTabs`、`ConfirmModal`、`CopyButton`、`ProgressBar`、`Sk`（骨架）、`Avatar` 等基础件 |
+| `TaskDrawer` | 任务只读详情抽屉：标题/编号/项目/负责人/状态/优先级/进度/起止/截止/完成、描述、来源摘录、标签、完成说明、归档信息、多维表格链接等 |
+| `ArchiveDrawer` | 归档详情抽屉：任务快照、归档批次（`batchKey`、文件、SHA-256、大小、删除计数、时间）、本地备份 `LocalBackupInfo`（可用/校验/说明）、manifest 摘要、下载按钮等 |
+| `GroupFormModal` | 新增/编辑群组表单（字段/校验见 §5） |
+| `PingModal` | 发送测试消息：可选自定义文案（≤1000 字）、发送结果/失败原因提示 |
+| `BriefCard` | 周报记录卡片（周区间、状态、摘要/模型、发送时间等） |
+| `BrandMark`/`illustrations.tsx` | 品牌字标/图形；空态插画（不伪造数据） |
+| `AppErrorBoundary` | 前端渲染异常兜底 |
+
+### 2.4 全局状态与反馈模式
+
+| 模式 | 行为 |
+|---|---|
+| 加载 | 页面级骨架（`role="status"` + aria-label，如“正在加载总览数据”）；按钮 `loading`；提交防重复 |
+| 空态 | `EmptyState`：说明为什么为空 + 下一步行动（链接/按钮）+ 生命周期/步骤示意；**不展示假数据** |
+| 错误 | `ErrorState`（标题+可读原因+重试）；保留上一次成功数据时可显示“刷新失败，当前展示上一次加载的数据”的 Notice（不白屏）；网络错误有统一 `describeError` 文案 |
+| 保存/操作结果 | AntD `message` toast（成功/失败）；表单内联错误（字段标红 + 文案）；`aria-live` 区域广播（计数/测试结果等） |
+| 危险/状态操作 | `ConfirmModal`（如归档群恢复、登出、放弃未保存配置、重新加载配置）；按钮 loading/禁用 |
+| 复制 | `CopyButton`（chat_id、管理员 Open ID、归档批次、Bot Open ID、回调路径等），成功有反馈；写 `aria-label` |
+| 外链 | 仅允许 `http(s)`（`safeExternalUrl`），`target="_blank"` + `rel="noopener noreferrer"`；无链接时展示“未绑定多维表格” |
+| 未保存改动 | 配置页：顶部保存条（有未保存修改/所有修改已保存/上次保存时间+人）；浏览器刷新/关闭前 `beforeunload` 提示；站内切换路由确认（`ConfirmModal`）；“还原”回上次保存值；`?section=` 定位不丢。“上次保存”时间来自 `Config.updatedAt`，读取层优先 `AppConfig.lastSavedAt`（真实保存写），旧行回退平台 `updated_at`（EADAF PATCH 不刷新 `updated_at`） |
+| 时间展示 | 全部按 Asia/Shanghai 格式化（`utils/time.ts`：`formatDateTime`/`formatRelative`/`formatCompactDateTime` 等）；接口返回 ISO；页面提供相对时间/title 完整时间。“最近更新/上次保存”的 `updatedAt`：配置优先 `lastSavedAt`、群组/任务优先 `lastModifiedAt`，旧行回退平台 `updated_at`（任务再回退 `created_at`） |
+| 登录过期 | 任意管理接口 401 → `fspm:unauthorized` → 清用户态 → 带 `redirect` 回 `/login`；重新登录后回到原站内路径（`sanitizeRedirect`） |
+
+## 3. 页面逐页设计
+
+### 3.1 登录 `/login`（`LoginPage`，14 KB）
+
+- **访问地址**：本地 `http://127.0.0.1:6099`；测试机公网 **`https://laibao.jiayuanzhizao.com/`**（HTTPS，Nginx 反代 127.0.0.1:6099；已上线）。`document.title` 为“登录 · 来报”。
+- **布局**：左右分栏——左侧品牌/产品价值与视觉展示（`BrandWordmark`、产品名“来报”（全称“来报 · 飞书 AI 虚拟项目经理”）、管理后台/项目作战室标签、功能卖点/插画）；右侧“管理员登录”卡片（`登录后可管理项目群、查看任务与归档、配置模型与飞书应用`）。窄屏单列。
+- **字段**：用户名（`placeholder="admin"`、`autoComplete`、required，1–64）；密码（`type=password` + 显示/隐藏切换按钮，`aria-label` 动态“显示密码/隐藏密码”，required，≤200）。无“记住我”（会话 12h 由服务端 Cookie 决定）。
+- **交互/校验**：前端即时/失焦校验（`touched` 后显示字段错误）；提交 `loginApi`（`POST /api/auth/login`，带 `X-Requested-With: fetch`，`skipAuthRedirect` 防止登录失败触发全局 401 跳转）；加载中禁用/loading；成功 toast“登录成功，欢迎回到项目作战室”并 `navigate(redirect)`；失败在卡片内 `role="alert"` 显示服务端可读消息（`INVALID_CREDENTIALS` / `TOO_MANY_ATTEMPTS` 等）；不显示密码/不把密码写入存储；已登录访问 `/login` → `Navigate` 到 `redirect`。
+- **状态**：`?redirect=` 只接受站内路径；`loggedOut` 状态显示“已安全退出”提示；401/429/网络错误均有可读文案；登录表单错误信息不含用户名是否存在等枚举信息。
+- **安全**：不在前端做“默认密码/演示账号”展示；不提供注册/找回密码（由管理员改 `.env` 并重启，见 07）。
+
+### 3.2 总览 `/`（`DashboardPage`，36 KB）
+
+- **页头**：eyebrow `OVERVIEW · 项目作战室`；动态问候/摘要（`这里是 {botName} 与你的项目全景。{今天有 N 项任务需要关注…}`）；右侧刷新。
+- **配置就绪区**：
+  - 未就绪：`SetupGuide`——完成度环（`配置完成度 x/4`）+ 4 个步骤（DeepSeek 模型 / 飞书应用凭据 / 事件接入 / 接入项目群）的 `done`、说明、`actionLabel` 链接到 `/config?section=model|feishu` 或 `/groups`；引导“下一步”。
+  - 已就绪：`SetupReadyStrip`——四个就绪 chip（含 `detail` tooltip）与跳转链接。
+- **KPI（`StatCard`）**：已接入群组（运行中/其他）、进行中任务、待关注（到期/逾期）、已归档任务、本周完成（口径见 03/05）。可点击跳转筛选。
+- **项目脉搏**：任务状态分布环形图（`role="img"` + aria-label“任务状态分布：共 N 个任务”）+ 图例（待开始/进行中/已阻塞/已完成/已取消，点击查看对应任务；全部任务链接）。
+- **即将到期**：按截止时间排序的进行中任务（逾期/即将到期高亮）；查看全部；空态。
+- **最近归档**：最近完成进入保留/归档的任务（点击打开归档抽屉）；空态。
+- **最近动态**：自动化运行记录（`JobRun`）与管理操作审计（`AuditLog`）合并时间线（最多 6 条审计 + 5 条运行）；空态。
+- **项目群速览**：最多 6 个群卡片（状态、任务统计、管理员等）→ 群组详情；空态“还没有接入项目群”。
+- **自动化策略**：4 项策略摘要（阶段二启用，仅展示）。
+- **状态**：骨架；`总览数据加载失败` + 重试；刷新失败保留旧数据提示；部分区块空态；不伪造统计。
+- **数据源**：`GET /api/admin/dashboard`（`DashboardData`：`config/stats/distribution/upcoming/recentArchives/groups/recentRuns/recentAudit/automation`）。
+
+### 3.3 项目群组 `/groups`（`GroupsPage`，23 KB）
+
+- **页头**：标题“项目群组”；说明“用飞书会话 ID（oc_…）唯一识别项目群。接入后可维护项目资料、管理员与多维表格链接，并发送测试消息验证连通性”；meta“已归档 N 个”；主按钮“接入群组”（打开 `GroupFormModal`）。`?new=1` 自动打开并清理 query。
+- **筛选**：`PageTabs` 按状态：全部 / 运行中 / 已暂停 / 已归档（带计数）；搜索框（项目名、群名、chatId）；空/无匹配区分（搜索无结果给出清除提示）。
+- **群卡片**（`article.group-card`）：项目名/群名、状态 Badge、告警（如到期/逾期）、说明、chatId + 复制、管理员 Open ID 列表 + 复制、接入时间、任务/到期/归档等指标、多维表格外链或“未绑定多维表格”、操作：查看详情、编辑、状态切换、发送测试消息（按实现入口）。
+- **交互**：新增/编辑用 `GroupFormModal`：`chatId`（必填，`oc_` 格式；编辑时不改 chatId）、项目名/群名、说明、`adminOpenIds`（多值，`ou_` 校验，最多 30）、群主 Open ID/姓名、多维表格 URL/App Token/任务表/周报表 ID、状态（active/paused/archived）；前端校验 + 服务端 `VALIDATION_ERROR` 映射；重复 `chatId` 显示 `CHAT_ID_EXISTS` 文案；成功后刷新列表/toast。
+- **状态切换**：`ConfirmModal` 确认（如已归档群恢复为运行中；暂停/归档会停止提醒与周报但保留数据）；调用 `PATCH`；失败保留原状态并提示。
+- **空态**：无群时 `EmptyState`“还没有接入项目群”+ 三步引导（填写资料/发送测试消息/阶段二 @机器人）；搜索/筛选无结果文案区分。
+- **错误/加载**：列表加载骨架；`项目群组加载失败` + 重试；刷新失败保留旧列表提示。
+- **数据源**：`GET /api/admin/groups`（`items` + `summary`）；`POST /api/admin/groups`（201）；`PATCH /api/admin/groups/:id`；`POST .../ping`。
+
+### 3.4 群组详情 `/groups/:id`（`GroupDetailPage`，31 KB）
+
+- **项目头图（深色 hero）**：返回群组列表、项目名（`h1`）、状态 Badge、项目说明/默认占位“还没有项目说明…”、chatId + 复制、群主（ownerOpenId/姓名）、管理员 Open ID chips + “复制全部管理员 Open ID”、接入时间、编辑、发送测试消息、状态切换、多维表格外链（`打开多维表格`）。
+- **统计（`StatCard`）**：全部任务、进行中、即将到期、已逾期、保留期中、已归档（与 `GroupStats` 一致）。
+- **使用提示**：`usage-tip`“在飞书群里 @机器人，让项目自己运转起来”（阶段二说明/示例）。
+- **内容区**：近期任务（按最近更新排序，展示前 N 个；点击打开 `TaskDrawer`；空态“这个项目还没有任务”+ 阶段二说明）、最近归档（点击 `ArchiveDrawer`；空态）、最近运行记录、最近周报（`BriefCard`；空态）；可跳转“查看全部任务/历史存档/自动化”。
+- **错误/加载**：加载骨架；不存在 → “没有找到这个项目群”（返回列表）；`群组详情加载失败` + 重试；刷新失败保留旧数据提示；状态切换/测试消息失败内联提示。
+- **数据源**：`GET /api/admin/groups/:id` → `{group, tasks, recentArchives, recentRuns, recentBriefs}`；失败/非法 UUID → 404 `GROUP_NOT_FOUND`。
+
+### 3.5 项目任务 `/tasks`（`TasksPage`，19 KB）
+
+- **页头**：标题“项目任务”；说明“跨项目群查看任务状态、负责人、进度与到期风险。任务由机器人、AI 与多维表格同步写入，管理后台只读查看”；刷新。
+- **筛选栏**：状态 `PageTabs`（全部 / 待开始 / 进行中 / 已阻塞 / 已完成 / 已取消，展示 `counts`）；搜索（“搜索任务标题、编号、负责人…”）；项目群下拉（“全部项目群”）；排序下拉（最近更新 `updated_desc` / 最近创建 `created_desc` / 截止时间 `due_asc` / 优先级 `priority_desc`）；结果计数（`aria-live`）。
+- **表格**（`scroll={{x:1000}}`）：任务（标题/taskNo/项目/标签）、负责人（头像+姓名）、状态、优先级、进度条、截止/到期状态（逾期/即将到期/正常/无截止/已完成高亮）、最近更新等；行可点击（键盘可达）打开 `TaskDrawer`（只读）。
+- **`TaskDrawer`**：任务编号/标题/状态/优先级/负责人/项目/进度/起止/完成/保留到期/归档状态/归档批次/本地备份/来源/标签/描述/来源摘录/完成说明/创建者/时间等；无编辑/删除按钮。非 `archived` 时下载不可用并提示（`LocalBackupInfo=null`）。
+- **状态**：加载骨架/表格加载；`任务列表加载失败` + 重试；刷新失败保留旧数据；两种空态（无任务记录 vs 筛选无结果）。
+- **数据源**：`GET /api/admin/tasks?status&groupId&search&page&pageSize&sort` → `{items, pagination, counts}`；`GET /api/admin/tasks/:id` → `TaskDetailResponse`；非法 UUID → 404；`pageSize` 1–100（默认 10）。
+
+### 3.6 历史任务存档 `/archives`（`ArchivesPage`，36 KB）
+
+- **页头**：标题“历史任务存档”；说明归档生命周期（保留期 → 先备份本地并校验 SHA-256 → 再删多维表格）；`?new` 无；刷新。
+- **策略条（`archive-policy`）**：生命周期步骤（完成 → 保留 N 天 → 本地备份+SHA-256 → 删除多维表格 → 可检索/下载）；保留期取 `runtime/status` 配置（默认 30 天）。
+- **统计（`StatCard`）**：全部完成 / 保留期内 / 已归档 / 归档失败 / 到期待归档（`dueForArchive`）。
+- **筛选**：`PageTabs`：全部 / 保留期 / 已归档 / 归档失败（对应 `status=all|retained|archived|failed`）；搜索（任务标题/编号/负责人等）；项目群；完成日期 `from`/`to`（Asia/Shanghai 自然日，含首尾）；排序（完成时间倒序/正序/标题）；导出 CSV（当前筛选、忽略分页、最多 5000 条，含 BOM；按钮 loading；失败 toast）。
+- **表格**：任务（编号/标题/项目/负责人/来源）、完成时间、保留期进度（`daysRemaining`/`retentionUntil` 进度条 + aria-label）、归档状态 Badge、归档批次（可复制 `archiveBatchId`）、操作（查看详情/下载按归档状态启用/禁用）。
+- **`ArchiveDrawer`**：任务摘要；归档批次信息（`batchKey`、status、scope、`filePath`/`fileName`、`fileSha256`、`fileSize`、`taskCount`、删除成功/失败、错误、时间、触发方式）；`LocalBackupInfo`（`available`/`verified`/`note`/`size`/`sha256`）；`manifestJson` 清单摘要（任务清单/哈希）；下载批次 JSONL 按钮（未归档时说明“尚在保留期，不可下载”；文件缺失/校验不通过时显示 note 并提示恢复备份；失败 toast）；可能含“刷新校验”。
+- **空态**：无完成记录（生命周期步骤示意 + 保留期说明）vs 筛选无结果；**不伪造归档数据**。
+- **错误/加载**：骨架；`历史存档加载失败` + 重试；刷新失败保留旧数据；下载/导出失败可读提示。
+- **数据源**：`GET /api/admin/archives?status&groupId&search&from&to&page&pageSize&sort` → `{items, pagination, summary}`；`GET /api/admin/archives/:id` → `{task, group, localBackup, archiveBatch}`；`GET /api/admin/archives/:id/download`（`res.download` 批次 JSONL，写审计）；`GET /api/admin/archives/export`（CSV，写审计）。非法日期 → 400；非法 UUID → 404。
+
+### 3.7 自动化 `/automation`（`AutomationPage`，27 KB）
+
+- **页头**：eyebrow `AUTOMATION · 运行策略与记录`；标题“自动化与运行记录”；说明“每周简报、到期提醒、30 天归档与多维表格同步的策略、计划时间与运行结果。阶段二启用后由调度器按计划执行，当前以策略展示与记录回看为主”；meta：`{N} 项运行策略`、已发送周报 N、运行记录 N 条；按钮“调整运行规则” → `/config?section=rules`。
+- **运行策略卡片（4 个，`schedule-card`）**：每周简报（`每周六 11:00`）、到期提醒（`每 30 分钟扫描`）、30 天归档（`每日 03:00 扫描`）、多维表格同步（`每 5 分钟`）；每卡展示序号、图标、标题、cadence、描述、启用 Badge、下次计划运行（相对时间 + 完整时间；未启用显示“已停用，不安排下次运行”）、`StageBadge`；阶段二前标注“阶段二启用 · 当前仅展示策略；计划时间仅供参考”；若 `stage=active` 则显示运行中提示。
+- **运行记录**：筛选（状态/类型等按实现；`JOB_TYPE_LABELS` 中文标签、`JOB_STATUS_LABELS` 状态 Badge）、表格（状态、类型、群组、耗时、摘要、时间、错误/明细展开）；空态“暂无运行记录”。
+- **归档批次**：表格/卡片（`batchKey` 可复制、群组、文件、任务数/删除计数、时间、错误）；`fileExists` 状态；空态“尚无归档批次”。
+- **周报记录**：`BriefCard` 列表（周区间、标题、状态、模型、发送时间/消息 ID、错误）；空态。
+- **审计日志**：`来自审计日志：配置修改、群组变更、连通性测试与归档操作`；最近 8 条；动作中文标签映射（`auth.login`、`config.update`、`config.test_model`、`config.test_feishu`、`group.create`、`group.update`、`group.ping`、`archive.download`、`archive.export` 等）；空态/不可用提示；不展示密钥。
+- **状态**：加载骨架；`自动化数据加载失败` + 重试；刷新失败保留旧数据；无运行时全部空态 + 策略说明（不伪造运行记录/周报/批次）。
+- **数据源**：`GET /api/admin/automation` → `{schedules, runs(20), runsTotal, batches(10), briefs(10), stats}`；`GET /api/admin/audit-logs?page=1&pageSize=8`；页面依赖 `schedules[].stage` 区分阶段二。
+- **阶段二预留**：4 项策略 `stage:'planned'`；调度器上线后 `stage` 转 `active`、`JobRun`/`WeeklyBrief`/`ArchiveBatch` 出现真实数据；不提供手动触发（后续可加）。
+
+### 3.8 配置中心 `/config`（`ConfigPage`，92 KB）
+
+**布局**：页头（标题“配置中心”、说明“在这里管理 DeepSeek 模型、飞书应用与事件接入、虚拟项目经理的运行规则。密钥只写不读，服务端加密存储，界面仅展示掩码”、就绪度 `{doneCount}/{totalSteps}`、全部就绪提示）；左侧锚点导航（`01 模型服务` / `02 飞书应用与事件接入` / `03 运行规则`，带就绪/待配置状态点；移动端折叠/横向）；右侧三段表单；顶部（滚动时 sticky）保存条：未保存/已保存状态、上次保存时间与修改人、“重新加载”“还原”“保存配置”；支持 `?section=model|feishu|rules` 打开并滚动定位；未保存离开/刷新确认。
+
+#### 01 模型服务（`#section-model`）
+
+| 字段/模块 | 控件 | 说明（界面实际文案/校验） |
+|---|---|---|
+| 模型提供方 `modelProvider` | 只读卡片 | 固定显示 DeepSeek（只读）；写入仍保留 `modelProvider` 默认 `deepseek` |
+| 模型名称 `modelName` | `AutoComplete` | 建议项来自 `MODEL_SUGGESTIONS`（`deepseek-chat` 推荐、`deepseek-reasoner`、`deepseek-v4-pro`、`deepseek-flash`）；可自由输入兼容模型；1–80 字符 |
+| API Base URL `modelBaseUrl` | 输入框 | 默认 `https://api.deepseek.com`；须 `http(s)://`；空串被拒 |
+| 模型 API Key `modelApiKey` | 密码输入 + 显示/隐藏 | 已配置：`{mask}（留空保持不变）`；未配置：提示填写；**留空不提交**（`updateConfig` 只带本次新输入的非空值）；≤512；服务端加密；只写不读 |
+| Temperature `modelTemperature` | Slider + InputNumber | 0–2，默认 0.2；数值 aria-label |
+| 最大输出 Token `modelMaxTokens` | InputNumber + 常用预设 chips | 128–32768 整数，默认 2048；预设一键设置 |
+| 模型连接测试 | 测试按钮 + 结果卡 | 用**当前输入**直接 `POST /api/admin/config/test-model`（**不保存**）；结果展示 `message`、延迟、模型、测试时间、`ok` 徽标；表单在测试后又改 → 提示“测试后表单又有改动，结果可能不对应当前输入，建议重新测试”；错误请求有可读提示；展示“最近一次模型测试记录”快照（来自已保存配置，修改相关字段后可能失效）；**不显示 Key** |
+
+#### 02 飞书应用与事件接入（`#section-feishu`）
+
+| 字段/模块 | 控件 | 说明 |
+|---|---|---|
+| App ID `feishuAppId` | 输入框 | `placeholder="cli_xxxxxxxxxxxxxxxx"`；非密钥可回显；≤100 |
+| App Secret `feishuAppSecret` | 密码输入 + 显示/隐藏 | 已配置显示掩码“（留空保持不变）”；必填（首次/未配置时校验）；≤512；只写不读 |
+| 事件接入 · 长连接模式（默认） | 信息卡 | 文案要点：“默认通过飞书官方 SDK **长连接**接收群消息与 @ 事件，无需公网域名、无需回调地址；只要 App ID 与 App Secret 配置完成，事件接入即视为就绪”；状态 `事件接入已就绪` / `填写 App ID 与 App Secret 后…`；`Webhook 兼容参数已填写（可选）` / `未填写（可选，不影响就绪）` |
+| Verification Token `feishuVerificationToken` | 密码输入 + 显示/隐藏 | 可选 · Webhook 兼容（`aside` 标签）；未配置时提示“未填写（使用默认长连接时无需）”；留空不覆盖；≤512 |
+| Encrypt Key `feishuEncryptKey` | 密码输入 + 显示/隐藏 | 同上；可选 · Webhook 兼容；留空不覆盖 |
+| Webhook 兼容参数说明 | 说明块 | “使用默认长连接时无需填写；仅当后续改用 Webhook 事件回调时，才需要补齐 Verification Token 与 Encrypt Key。留空不会影响配置就绪，也不会覆盖已保存的值” |
+| Webhook 备用地址（可选；长连接模式无需） | 只读 + 复制 | 显示“仅 Webhook 模式使用”；有 `eventCallbackUrl` 时显示；可复制 `eventCallbackPath`（`/api/feishu/events`） |
+| 机器人 Open ID `feishuBotOpenId` | 只读 + 复制 | 测试成功后回填；未配置提示；用于判断 @ 自己 |
+| 飞书开放平台地址 `feishuDomain` | 输入框 | 默认 `https://open.feishu.cn`；`http(s)`；≤255 |
+| 飞书凭据测试 | 测试按钮 + 结果卡 | 用当前输入 `POST /api/admin/config/test-feishu`（不保存）；展示 ok/失败消息、延迟、`botName`/`botOpenId`（可复制）、测试时间；表单变更后提示重测；错误请求提示；展示最近一次飞书测试快照；不显示 Secret |
+
+#### 03 运行规则（`#section-rules`）
+
+| 字段/模块 | 控件 | 说明 |
+|---|---|---|
+| 虚拟项目经理名称 `botName` | 输入框 | 1–60 字符；默认 `DEFAULT_BOT_NAME`；placeholder 示例“AI 项目经理” |
+| 时区 `timezone` | Select | 选项含 Asia/Shanghai（默认，UTC+8）、Asia/Hong_Kong、Asia/Singapore、Asia/Tokyo 等（合法 IANA）；说明：周报/提醒/归档业务口径默认 Asia/Shanghai，改动需评估 |
+| 补充指令 `promptGuidance` | 多行文本 | 0–4000 字符；placeholder 示例“汇报先给结论，再列风险与待决事项；…不虚构进展”；阶段二生效；不得覆盖安全规则 |
+| 每周简报 | 固定节奏 Badge + Switch | “固定节奏：每周六 11:00 · {timezone}（不可修改）”；开关 `weeklyBriefEnabled`；已启用“每周六定时生成并发送周报” / 停用说明 |
+| 到期提醒 | Switch + 小时数 InputNumber + 预设 chips | `reminderEnabled`；`reminderLeadHours` 1–168，默认 24；文案“对即将到期及已逾期且未完成的任务，在群内 @ 责任人催办；同一提醒阶段只提醒一次，避免重复打扰”；“到达截止前 N 小时开始提醒（1–168）；已逾期任务也会被提醒”；停用时说明提前小时数暂不生效 |
+| 30 天归档 | Switch + 天数 InputNumber + 预设 chips + “恢复 30 天” | `archiveEnabled`；`archiveRetentionDays` 1–365（`MAX_ARCHIVE_RETENTION_DAYS`），默认 30（需求基线 Badge）；说明“保留期从任务完成时间起算；到期后先备份到本地并校验 SHA-256，确认无误再删除多维表格记录”；调整仅影响之后新完成的任务；停用时说明不自动备份与删除 |
+
+**配置页通用行为**：
+- 表单初值来自 `GET /api/admin/config`；保存 `PUT /api/admin/config` 只提交非密钥字段与**本次新输入的非空密钥**（留空不发送，避免覆盖）；成功 toast“配置已保存并生效”，用响应更新表单与就绪度/快照；失败显示顶部错误条/字段错误（`parseFieldErrors` 映射 zod `details`）。
+- 客户端校验与服务端 `configUpdateSchema` 一致（见 §6）；提交前拦截并聚焦首个错误字段；服务端 `VALIDATION_ERROR` 仍会回显字段级信息。
+- “还原”回上次保存值；“重新加载”需确认（丢弃未保存修改）；刷新/关闭前 `beforeunload`；站内离开有确认。
+- 测试按钮使用当前输入，不保存；保存后测试快照才更新；`save` 后模型/飞书相关字段一变更，上次快照会被服务端标记为 `ok=false`（“配置已变更，请重新测试连接”），页面同时提示重测。
+- 就绪度：`01 模型服务` = `modelReady`；`02 飞书与事件` = `feishuReady && webhookReady`（`webhookReady` 语义=事件接入就绪=`feishuReady`）；`03 运行规则` 不影响就绪；顶部 `{doneCount}/{totalSteps}` 来自 `status.steps`（4 步：模型、飞书应用凭据、事件接入、接入项目群；群组步骤跳 `/groups`）。**Webhook 参数（Verification Token/Encrypt Key）未填不影响就绪**。
+- 加载骨架；`配置加载失败` + 重试；刷新失败保留上次数据；“配置保存失败”顶部提示；`?section=` 无效时默认模型段。
+- 阶段二相关内容（补充指令生效、规则驱动调度）以 05 为准；当前规则仅保存，调度器未实现。
+
+### 3.9 404 / 未找到（`NotFoundPage`）
+
+- 登录态壳内（`AppShell` + `*` 路由）：标题“这个页面走丢了”，说明与“返回总览”按钮；保留侧栏导航。
+- 未登录访问未知路径：`RequireAuth` 先带 `redirect` 回 `/login`（登录后回原路径；若为非法/站外路径则回 `/`）。
+- 页面组件单独的错误态（如群组/任务/存档不存在、非法 UUID 404）在各自页面内展示，不跳 404 页。
+
+## 4. 配置项与校验规则汇总（以 `server/schemas.ts` 为准）
+
+| 字段（`ConfigUpdateInput`） | 校验 | 默认/说明 |
+|---|---|---|
+| `botName` | trim 后 1–60 | `DEFAULT_BOT_NAME`（`AI 项目经理`） |
+| `timezone` | 1–64；合法 IANA 时区 | `Asia/Shanghai` |
+| `promptGuidance` | ≤4000 字符 | 空 |
+| `modelProvider` | 1–40 | `deepseek` |
+| `modelName` | 1–80 | `deepseek-chat`（`DEFAULT_MODEL_NAME`） |
+| `modelBaseUrl` | 空或 http(s) URL，≤255；保存时服务端拒绝空串 | `https://api.deepseek.com`（`DEFAULT_MODEL_BASE_URL`） |
+| `modelApiKey` | ≤512；空/不传=不变；非空=覆盖加密 | 首次可由 `DEEPSEEK_API_KEY` 引导 |
+| `modelTemperature` | number 0–2 | 0.2 |
+| `modelMaxTokens` | int 128–32768 | 2048 |
+| `feishuAppId` | trim ≤100 | 空 |
+| `feishuAppSecret` | ≤512；空=不变；非空=覆盖 | — |
+| `feishuVerificationToken` / `feishuEncryptKey` | ≤512；空=不变；非空=覆盖 | **可选 · Webhook 兼容**；不阻塞就绪 |
+| `feishuDomain` | 空或 http(s) URL，≤255；保存时空 → `https://open.feishu.cn` | `https://open.feishu.cn` |
+| `weeklyBriefEnabled` | boolean | true |
+| `reminderEnabled` | boolean | true |
+| `reminderLeadHours` | int 1–168 | 24 |
+| `archiveEnabled` | boolean | true |
+| `archiveRetentionDays` | int 1–365 | 30 |
+
+**群组校验**（`groupCreateSchema`/`groupUpdateSchema`）：`chatId` 匹配 `^oc_[A-Za-z0-9]{8,64}$` 且唯一（重复 409 `CHAT_ID_EXISTS`）；`adminOpenIds` 每项匹配 `^ou_[A-Za-z0-9]{8,64}$`，≤30；`ownerOpenId` 空或 `ou_` 正则；名称/说明/多维表格 URL 长度限制；`bitableUrl` 必须 http(s)；`status ∈ {active,paused,archived}`；`ping.text` ≤1000。
+**任务查询**：`status`（单/逗号多值/`active`/`all`）、`groupId`、`search` ≤120、`page≥1`、`pageSize 1–100`（默认 10）、`sort ∈ {updated_desc,created_desc,due_asc,priority_desc}`。
+**存档查询**：`status ∈ {all,retained,archived,failed}`（默认 all）、`groupId`、`search`、`from/to` `YYYY-MM-DD`（非法 400）、`page/pageSize`、`sort ∈ {completed_desc,completed_asc,title_asc}`。
+**请求体**：`express.json({limit:'1mb'})`；>1MB → **413 `PAYLOAD_TOO_LARGE`**（已实测不崩溃）；非法 JSON → 400 `INVALID_JSON`。
+
+## 5. 后台 API 契约摘要
+
+> 同源 BFF；**成功 `{data: ...}`**；**失败 `{error:{code,message,details?}}`**；除 `GET /healthz`（别名 `/api/health`）、`GET /api/auth/me`、`POST /api/auth/login` 外，`/api/admin/*` 均需有效会话 Cookie；所有写方法（含登录/登出）须带 **`X-Requested-With: fetch`**（否则 403 `CSRF_REQUIRED`）。Cookie `fspm_session`：HttpOnly、SameSite=Lax、Path=/、12h；HTTPS 下 Secure。
+
+| 方法与路径 | 鉴权 | 请求 | 成功响应（`data`） | 主要错误 |
+|---|---|---|---|---|
+| `GET /healthz`、`GET /api/health` | 公开 | — | `{ok, service:"fspm-admin", version, time, eadaf:{configured, reachable, error?}}`（200/503） | — |
+| `POST /api/auth/login` | 公开（需 CSRF 头） | `{username, password}` | `{user:{username,displayName,role:"admin"}, meta}` + Set-Cookie | 400 `VALIDATION_ERROR`；401 `INVALID_CREDENTIALS`；429 `TOO_MANY_ATTEMPTS` |
+| `POST /api/auth/logout` | 可选会话（需 CSRF 头） | — | `{ok:true}`；清 Cookie | 403 `CSRF_REQUIRED` |
+| `GET /api/auth/me` | 公开 | — | `{authenticated, user?, meta}` | — |
+| `GET /api/admin/dashboard` | 需登录 | — | `DashboardData` | 401/502/503 |
+| `GET /api/admin/config` | 需登录 | — | `ConfigResponse{config,status,runtime}` | 401/500 `SECRET_DECRYPT_FAILED` |
+| `PUT /api/admin/config` | 需登录（CSRF） | `ConfigUpdateInput`（密钥空/不传=不变） | `ConfigResponse` | 400 `VALIDATION_ERROR`；500 解密失败 |
+| `POST /api/admin/config/test-model` | 需登录（CSRF） | `{model?,baseUrl?,apiKey?}` | `TestResult{ok,message,latencyMs,checkedAt,model?}` | 400；返回 200 但 `ok:false` 的失败结果 |
+| `POST /api/admin/config/test-feishu` | 需登录（CSRF） | `{appId?,appSecret?}` | `TestResult{ok,message,latencyMs,checkedAt,botName?,botOpenId?}` | 同上 |
+| `GET /api/admin/groups` | 需登录 | — | `{items: GroupItem[], summary:{total,active,paused,archived}}` | 401/502/503 |
+| `POST /api/admin/groups` | 需登录（CSRF） | `GroupCreateInput` | **201** `GroupItem` | 400；409 `CHAT_ID_EXISTS` |
+| `GET /api/admin/groups/:id` | 需登录 | — | `GroupDetailResponse{group,tasks,recentArchives,recentRuns,recentBriefs}` | 404 `GROUP_NOT_FOUND`（含非法 UUID） |
+| `PATCH /api/admin/groups/:id` | 需登录（CSRF） | `GroupUpdateInput` | `GroupItem` | 400；404 |
+| `POST /api/admin/groups/:id/ping` | 需登录（CSRF） | `{text?}`（≤1000） | `{messageId,text,sentAt}` | 404；409 `GROUP_ARCHIVED` / `FEISHU_NOT_CONFIGURED`；422/502 `FEISHU_SEND_FAILED` |
+| `GET /api/admin/tasks` | 需登录 | `status,groupId,search,page,pageSize,sort` | `{items: TaskItem[], pagination, counts}` | 400（非法 status）；502/503 |
+| `GET /api/admin/tasks/:id` | 需登录 | — | `TaskDetailResponse{task,group,localBackup,archiveBatch}` | 404 `TASK_NOT_FOUND` |
+| `GET /api/admin/archives` | 需登录 | `status,groupId,search,from,to,page,pageSize,sort` | `{items, pagination, summary}` | 400（非法 from/to 等） |
+| `GET /api/admin/archives/:id` | 需登录 | — | `ArchiveDetailResponse{task,group,localBackup,archiveBatch}` | 404 `ARCHIVE_NOT_FOUND` / 非 done 404 |
+| `GET /api/admin/archives/:id/download` | 需登录 | — | JSONL 附件（`Content-Disposition`；写审计 `archive.download`） | 404 `BACKUP_FILE_MISSING`；409 `NOT_ARCHIVED`；404（非法 UUID） |
+| `GET /api/admin/archives/export` | 需登录 | 同存档筛选（不含分页） | CSV（`text/csv; charset=utf-8`，BOM，20 列，≤5000 行；写审计 `archive.export`） | 400 日期非法 |
+| `GET /api/admin/archive-batches` | 需登录 | `limit`（1–100，默认 20） | `{items: ArchiveBatchItem[]}` | — |
+| `GET /api/admin/runs` | 需登录 | `jobType,status,page,pageSize`（默认 20） | `{items: JobRunItem[], pagination}` | — |
+| `GET /api/admin/audit-logs` | 需登录 | `page,pageSize`（默认 30） | `{items: AuditLogItem[], pagination}` | — |
+| `GET /api/admin/automation` | 需登录 | — | `AutomationResponse{schedules,runs,runsTotal,batches,briefs,stats}` | — |
+
+**错误码约定**：`VALIDATION_ERROR`(400)、`INVALID_JSON`(400)、`UNAUTHENTICATED`(401)、`INVALID_CREDENTIALS`(401)、`CSRF_REQUIRED`(403)、`API_NOT_FOUND`/`NOT_FOUND`(404)、`CHAT_ID_EXISTS`/`GROUP_ARCHIVED`/`FEISHU_NOT_CONFIGURED`/`NOT_ARCHIVED`(409)、`TOO_MANY_ATTEMPTS`(429)、`SECRET_DECRYPT_FAILED`(500)、`INTERNAL_ERROR`(500)、`FEISHU_SEND_FAILED`(422/502)、`EADAF_NOT_CONFIGURED`/`EADAF_UNREACHABLE`/`EADAF_UPSTREAM`/`EADAF_PARTIAL`(503)、`EADAF_AUTH_FAILED`/`EADAF_TOKEN_FAILED`/`EADAF_FORBIDDEN`/`EADAF_BAD_REQUEST`/`EADAF_BAD_RESPONSE`(502) 等。成功/失败响应结构与 DTO 字段以 `shared/types.ts` 为准；后端实现以 `server/app.ts`/`server/store.ts` 为准。
+
+**分页响应**：`{page,pageSize,total,totalPages}`；`page` 超过末页由服务端钳制到末页；`pageSize` 上限 100。**CSV 安全**：以 `= + - @` 开头的单元格加前缀 `'`；20 列不变（`server/store.ts#csvCell`；QA T-10 已验证）。**下载**：仅 `archiveStatus=archived` 且文件存在可下载整批 JSONL；`retained` → 409；`archiveFilePath` 越界拒绝。
+
+## 6. 登录与安全设计
+
+| 层面 | 设计/实现 |
+|---|---|
+| 会话引导 | `AuthProvider` 启动 `GET /api/auth/me`；加载中显示 `AuthSplash`；匿名则 `RequireAuth` 重定向 `/login?redirect=<原站内路径>`；已登录访问 `/login` 直接回 `redirect` |
+| 开放重定向防护 | `sanitizeRedirect`/`buildLoginRedirect` 只接受站内路径（拒绝 `//`、协议、站外域名等）；默认 `/` |
+| 401 全局处理 | `api.ts` 在 401 时派发 `fspm:unauthorized`（登录请求 `skipAuthRedirect` 除外）；`AuthProvider` 清空用户态；受保护路由跳登录并保留回跳路径 |
+| CSRF | 前端所有请求带 `X-Requested-With: fetch`（`apiRequest` 与下载/导出 `fetch` 均带）；写请求由 BFF 校验；`credentials:'include'` 同源 Cookie |
+| Cookie/存储 | 会话仅 HttpOnly Cookie；**不把 Token/密码/密钥写入 localStorage/sessionStorage/URL**；页面状态仅内存 |
+| 密码输入 | 密码字段 `type=password` + 显示/隐藏；不自动填充到日志/提示；登录失败统一文案；不在前端校验“用户是否存在” |
+| 密钥不回显 | 配置页仅展示掩码与“留空保持不变”；`updateConfig` 只提交新输入的非空密钥；页面从不渲染密文/明文；测试结果不返回密钥；错误不拼接密钥 |
+| XSS/内容安全 | React 默认转义；不使用 `dangerouslySetInnerHTML` 渲染用户/模型内容；外链仅 http(s) 且 `rel="noopener noreferrer"`；生产 CSP（`script-src 'self'` 等；`style-src 'unsafe-inline'` 兼容 AntD）由 BFF 下发；`X-Frame-Options: DENY` 等安全头 |
+| 路由安全 | 未知路由 `NotFoundPage`；非法 UUID 详情/下载 → 404（不泄露堆栈）；所有管理接口需会话；下载/导出用 `fetch` + Blob 保留可读错误，避免直接跳转绕过 401 处理 |
+| 危险操作 | 登出、状态切换、放弃未保存配置、重新加载配置均 `ConfirmModal`；按钮 loading 防重复；成功/失败有反馈 |
+| 审计与隐私 | 配置保存、群组变更、测试消息、下载/导出等留审计；前端不展示密钥；`/automation` 审计最近 8 条；不展示 `.env` 来源信息；不提供密钥明文查看/下载 |
+
+## 7. 响应式与可访问性
+
+**响应式**（按页面结构/类名 + CSS 实现；QA 公网 1440×1000 / 1280×800 / 390×844 实测，响应式/a11y 45/45 通过；仅 Chrome headless）
+
+| 断点/场景 | 设计 |
+|---|---|
+| 桌面 ≥ 1200px | 固定深色侧栏 + 顶栏 + 内容区（主内容宽屏布局；统计卡 4–6 列；筛选/表格完整展示） |
+| 中屏 768–1199px | 侧栏折叠/隐藏（汉堡按钮打开 `Drawer`）；卡片列数减少；筛选控件换行；表格可横向滚动（`TasksPage` `scroll={{x:1000}}`） |
+| 移动 < 768px | 单列堆叠；Drawer 全宽/近全宽；表格横向滚动或卡片化；按钮/输入 ≥44px 触控；弹窗/抽屉全屏化；地图/环形图缩小；日期/筛选可换行 |
+| 超宽 ≥ 1600px | 内容区居中/最大宽度，避免无限拉伸（以 CSS 为准） |
+| 特殊 | 长项目名/chatId/哈希用换行/省略 + title/复制；表格固定布局 + 横向滚动；不产生页面级横向滚动条 |
+
+**可访问性（WCAG 2.1 AA 取向）**
+
+- 语义：`nav`/`main`（`#main-content`）/`header`/`section`/`h1`/`h2`；`skip-link` 跳到主内容；`aria-current`/NavLink 高亮。
+- 可操作：所有按钮/链接/输入可键盘聚焦；`CopyButton`、显示/隐藏密码、状态切换均有 `aria-label`/`title`；表格行点击同时提供可聚焦操作（按实现）；Modal/Drawer 支持 Esc/焦点管理（AntD）。
+- 表单：每个字段有可见 `label`（或 `aria-label`）与关联错误；错误用文字+颜色；必填/可选/“留空保持不变”明确；`aria-describedby`/提示文字；`aria-live` 播报测试/保存结果与计数。
+- 非颜色编码：状态 Badge 带文字（运行中/已暂停/归档失败…）；到期状态用文字+图标；进度条有 `aria-label`；图表有 `role="img"` + 文本摘要与图例。
+- 动效/对比：支持 `prefers-reduced-motion`；焦点可见（CSS `:focus-visible`）；正文对比度按 token 设计；禁用态不只靠变淡。
+- 文案：中文简体；时间统一 Asia/Shanghai；错误提供“发生了什么 + 下一步”；空态引导行动；不暴露技术堆栈/密钥。
+
+## 8. 阶段一实现范围与后续扩展
+
+**阶段一已实现（本文件描述）**
+- 路由/页面：`/login`、`/`、`/groups`、`/groups/:id`、`/tasks`、`/archives`、`/automation`、`/config`、`*`（404）；侧栏/面包屑/移动端导航/健康状态/待配置徽标。
+- 只读任务与存档；归档下载/CSV 导出；群组新增/编辑/状态/测试消息；配置三段保存/测试/就绪度/未保存保护；自动化策略与运行/批次/周报/审计回看；空态/错误态/骨架/刷新保留旧数据。
+- 安全：登录/登出/401 回跳、CSRF 头、密钥不回显、外链安全、错误边界、确认弹窗。
+
+**阶段一明确没有**
+- 任务/存档/群组/审计的编辑或删除（无入口；后端无对应管理路由）；独立用户/角色管理；SSO；找回密码/修改密码页面；独立审计页；手动触发提醒/周报/归档/同步；多维表格内嵌编辑；移动端原生 App；暗色主题切换；i18n（仅中文）。
+
+**阶段二/后续扩展点（规划）**
+- 自动化页：`stage` 由 `planned` 转 `active`、真实 `JobRun`/`WeeklyBrief`/`ArchiveBatch` 展示；可加“手动重试/补发/触发归档”受控操作（需权限与审计）、失败明细展开、按群筛选。
+- 群组详情：接入自动登记（`source=bot_added`）、成员/管理员同步、自动创建/绑定多维表格的状态与失败重试入口、`adminOpenIds` 成员选择器（从群成员列表选）、群级规则覆盖（`settingsJson`）。
+- 任务：只读保持；如确需受控编辑/重新打开/改派，单独评审并加审计（阶段二暂不做）；显示多维表格同步状态/冲突提示。
+- 配置中心：模型/飞书连通性“测试并保存”可选流程、`promptGuidance` 模板、更多规则（群级）、Webhook 参数校验与回调测试入口（仅切 Webhook 时）。
+- 审计：独立页面与筛选（动作/操作人/时间/对象）；导出。
+- 生产化：EADAF SSO/OIDC、多管理员/RBAC、移动端适配打磨、暗色主题、PWA。
+- 阶段二数据（机器人/Agent）在后台的只读观测：Conversation/ApprovalRequest 查看与重试入口（当前无页面）。
+
+## 9. 前端实现文件与核对状态
+
+| 文件 | 角色 |
+|---|---|
+| `web/src/App.tsx` | 路由表（9 个路由 + `*`） |
+| `web/src/main.tsx` | `BrowserRouter` + `AuthProvider` + AntD `ConfigProvider(zhCN, themeConfig)` + `App`；引入 `styles/{tokens,shell,components,pages}.css` |
+| `web/src/auth.tsx` | `AuthProvider`、`RequireAuth`、`AuthSplash`、401 处理 |
+| `web/src/api.ts` | API 封装（`ApiError`、`describeError`、`apiRequest`、各资源函数、下载/导出 Blob、`fetchHealth`） |
+| `web/src/theme.ts` | AntD 主题 token 与组件覆盖（§2.2） |
+| `web/src/pages/*` | Login / Dashboard / Groups / GroupDetail / Tasks / Archives / Automation / Config / NotFound |
+| `web/src/components/*` | AppShell、PageHeader、ui、TaskDrawer、ArchiveDrawer、GroupFormModal、PingModal、BriefCard、BrandMark、illustrations、AppErrorBoundary |
+| `web/src/hooks/useApi.ts` | 数据加载/刷新/重试辅助（保留上次成功数据、stale 标记等） |
+| `web/src/utils/time.ts` / `misc.ts` | 时间格式化/相对时间/时区、`sanitizeRedirect`、`safeExternalUrl`、`parseFieldErrors`、`errorMessage`、`cn` 等 |
+
+**核对状态（2026-12-21）**
+- [x] 路由/导航/页面名称与 `App.tsx`、`AppShell.tsx` 一致（9 个页面 + 404）。
+- [x] 配置中心三段字段/文案（长连接默认、Webhook 可选、留空不变、掩码、测试不保存）与 `ConfigPage.tsx` 一致。
+- [x] API 路径/方法/错误码/查询参数与 `server/app.ts`、`server/schemas.ts` 一致；DTO 以 `shared/types.ts` 为准。
+- [x] 安全行为（CSRF 头、401 回跳、外链 `noopener`、密钥不回显、下载用 fetch）与 `api.ts`/`auth.tsx`/`AppShell` 一致。
+- [x] 品牌文案已同步为「来报」（全称「来报 · 飞书 AI 虚拟项目经理」）：`web/src` 的标题/登录页/侧栏/404/`index.html` 元信息均已更新；E2E 断言以全称子串兼容。
+- [x] `web/src/styles/*.css` 已落盘（`tokens.css`/`shell.css`/`components.css`/`pages.css`）；QA 公网实测通过（e2e-main 171/171、响应式/a11y 45/45）。
+- [x] `pnpm typecheck` 0 error、`pnpm build` exit 0（QA 复核）；官方 E2E `tests/e2e/admin.spec.ts` + `playwright.config.ts` 公网 **2/2** 通过（默认 `http://127.0.0.1:6099`，支持 `E2E_BASE_URL` 指向 `https://laibao.jiayuanzhizao.com`）。
+- [x] QA E2E 最终结果（含公网）：e2e-main **171/171**（时间戳修复后新增 8 项断言；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2；ghost 按钮、登出提示等 P2 修复后复测通过；**无 P0 / 无 P1 / 未关闭 P2**；P3 建议保留（图标可访问名、Temperature 自动夹取无显式提示）。
+- [x] 交互细节（卡片“发送测试消息”入口、表格列、自动化页筛选等）已由 QA 公网 E2E 覆盖；QA 完整报告见 [10-QA验收报告.md](./10-QA验收报告.md)（约 420 行）。

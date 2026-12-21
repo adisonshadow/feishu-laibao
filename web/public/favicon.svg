@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="来报">
+  <defs>
+    <linearGradient id="bg" x1="4" y1="2" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6B8BFF"/>
+      <stop offset="0.55" stop-color="#335CFF"/>
+      <stop offset="1" stop-color="#1E36C8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#bg)"/>
+  <rect x="2.75" y="2.75" width="42.5" height="42.5" rx="12.25" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.5"/>
+  <ellipse cx="24" cy="24" rx="16" ry="7.6" transform="rotate(-32 24 24)" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.7"/>
+  <circle cx="36.4" cy="15.4" r="2.1" fill="#FFE29A"/>
+  <path d="M24 11.6 27.5 20.5 36.4 24 27.5 27.5 24 36.4 20.5 27.5 11.6 24 20.5 20.5Z" fill="#fff"/>
+  <circle cx="24" cy="24" r="2.3" fill="#335CFF"/>
+</svg>
