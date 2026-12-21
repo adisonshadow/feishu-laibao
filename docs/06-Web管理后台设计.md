@@ -1,6 +1,6 @@
 # 06 · Web 管理后台设计
 
-> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.2（EADAF SSO + @ 动作同步，2026-12-21 21:00）** · 编写日期：2026-12-21
+> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.3（自动化页调度器/手动运行 + @ 完成任务，2026-12-21 21:20，`35fc39b`）** · 编写日期：2026-12-21
 > 事实来源（2026-12-21 21:00 核对）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Conversations/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/sso.ts`、`server/bitable.ts`、`server/intent.ts`、`server/store.ts`、`shared/types.ts` 为准。
 > 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案为「**来报**」。**阶段一公网 QA（旧本地登录版）**：e2e-main 171/171、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172。**最新（2026-12-21 21:00）**：登录页改为 **EADAF 单点登录**（无密码表单；`/auth/login` 跳 EADAF 授权）；**用户已实测 SSO 登录**；`/conversations` 已含真实 @ 对话；历史对话页合成数据 1440/390 实测通过；**官方 E2E 已改 SSO 版但本轮未重跑**；SSO 登录页/真实历史对话页截图尚未重拍（48/49 为清理前合成数据）；`docs/10` 为阶段一旧登录版快照。详见 08、09 与 [10-QA验收报告.md](./10-QA验收报告.md)。
 
@@ -111,7 +111,7 @@
 - **最近归档**：最近完成进入保留/归档的任务（点击打开归档抽屉）；空态。
 - **最近动态**：自动化运行记录（`JobRun`）与管理操作审计（`AuditLog`）合并时间线（最多 6 条审计 + 5 条运行）；空态。
 - **项目群速览**：最多 6 个群卡片（状态、任务统计、管理员等）→ 群组详情；空态“还没有接入项目群”。
-- **自动化策略**：4 项策略摘要（阶段二启用，仅展示）。
+- **自动化策略**：4 项策略摘要；每周简报/到期提醒/30 天归档已 `active`（调度器已启用），bitable_sync 仍 `planned`（单向写入）。
 - **状态**：骨架；`总览数据加载失败` + 重试；刷新失败保留旧数据提示；部分区块空态；不伪造统计。
 - **数据源**：`GET /api/admin/dashboard`（`DashboardData`：`config/stats/distribution/upcoming/recentArchives/groups/recentRuns/recentAudit/automation`）。
 
@@ -156,17 +156,18 @@
 - **错误/加载**：骨架；`历史存档加载失败` + 重试；刷新失败保留旧数据；下载/导出失败可读提示。
 - **数据源**：`GET /api/admin/archives?status&groupId&search&from&to&page&pageSize&sort` → `{items, pagination, summary}`；`GET /api/admin/archives/:id` → `{task, group, localBackup, archiveBatch}`；`GET /api/admin/archives/:id/download`（`res.download` 批次 JSONL，写审计）；`GET /api/admin/archives/export`（CSV，写审计）。非法日期 → 400；非法 UUID → 404。
 
-### 3.7 自动化 `/automation`（`AutomationPage`，27 KB）
+### 3.7 自动化 `/automation`（`AutomationPage`，约 28 KB；**调度器已启用 + 手动运行**）
 
-- **页头**：eyebrow `AUTOMATION · 运行策略与记录`；标题“自动化与运行记录”；说明“每周简报、到期提醒、30 天归档与多维表格同步的策略、计划时间与运行结果。阶段二启用后由调度器按计划执行，当前以策略展示与记录回看为主”；meta：`{N} 项运行策略`、已发送周报 N、运行记录 N 条；按钮“调整运行规则” → `/config?section=rules`。
-- **运行策略卡片（4 个，`schedule-card`）**：每周简报（`每周六 11:00`）、到期提醒（`每 30 分钟扫描`）、30 天归档（`每日 03:00 扫描`）、多维表格同步（`每 5 分钟`）；每卡展示序号、图标、标题、cadence、描述、启用 Badge、下次计划运行（相对时间 + 完整时间；未启用显示“已停用，不安排下次运行”）、`StageBadge`；阶段二前标注“阶段二启用 · 当前仅展示策略；计划时间仅供参考”；若 `stage=active` 则显示运行中提示。
-- **运行记录**：筛选（状态/类型等按实现；`JOB_TYPE_LABELS` 中文标签、`JOB_STATUS_LABELS` 状态 Badge）、表格（状态、类型、群组、耗时、摘要、时间、错误/明细展开）；空态“暂无运行记录”。
-- **归档批次**：表格/卡片（`batchKey` 可复制、群组、文件、任务数/删除计数、时间、错误）；`fileExists` 状态；空态“尚无归档批次”。
-- **周报记录**：`BriefCard` 列表（周区间、标题、状态、模型、发送时间/消息 ID、错误）；空态。
-- **审计日志**：`来自审计日志：配置修改、群组变更、连通性测试与归档操作`；最近 8 条；动作中文标签映射（`auth.login`、`config.update`、`config.test_model`、`config.test_feishu`、`group.create`、`group.update`、`group.ping`、`archive.download`、`archive.export` 等）；空态/不可用提示；不展示密钥。
-- **状态**：加载骨架；`自动化数据加载失败` + 重试；刷新失败保留旧数据；无运行时全部空态 + 策略说明（不伪造运行记录/周报/批次）。
-- **数据源**：`GET /api/admin/automation` → `{schedules, runs(20), runsTotal, batches(10), briefs(10), stats}`；`GET /api/admin/audit-logs?page=1&pageSize=8`；页面依赖 `schedules[].stage` 区分阶段二。
-- **阶段二预留**：4 项策略 `stage:'planned'`；调度器上线后 `stage` 转 `active`、`JobRun`/`WeeklyBrief`/`ArchiveBatch` 出现真实数据；不提供手动触发（后续可加）。
+- **页头**：eyebrow `AUTOMATION · 运行策略与记录`；标题“自动化与运行记录”；说明“每周简报、到期提醒、30 天归档由调度器按计划自动执行；运行结果、归档批次与周报记录实时回看。多维表格同步当前为来报 → 表格单向写入（回写同步为后续能力）。”；meta：`{N} 项运行策略`、已发送周报 N、已归档任务 N、运行记录 N 条；右上按钮：**「手动运行」下拉** + 刷新 + 调整运行规则。
+- **手动运行（2026-12-21 21:20 新增）**：`Dropdown` 3 项——「立即执行到期提醒扫描」「立即生成并发送本周周报」「立即执行 30 天归档扫描」；执行中按钮 loading/禁用；完成 toast：`到期提醒扫描完成：发送 N 条提醒` / `每周简报执行完成：发送 N 份周报` / `归档扫描完成：归档 N 条任务`；随后 `reload()` 刷新策略/记录/批次/周报/统计；失败 `message.error(describeError)`。调用 `POST /api/admin/automation/run`（`{jobType}`；服务端 force=true、共用幂等键；重复点击提醒可返回“发送 0 条提醒”）。
+- **启用 Notice**：`schedules` 中任一 `stage=active` → 绿色 Notice「**调度器已启用**」+“到期提醒、每周简报与 30 天归档已进入运行阶段；运行结果、归档批次与周报记录会持续更新在下方列表。需要立即验证时可用右上角「手动运行」。”；无 active 时才显示旧 `stage-banner`“定时调度尚未启用…”（当前三项 active，故旧文案不出现）。
+- **运行策略卡片（4 个，`schedule-card`）**：每周简报（`每周六 11:00`；**active**）、到期提醒（`每 30 分钟扫描`；**active**）、30 天归档（`每日 03:00 扫描`；**active**）、多维表格同步（`每 5 分钟`；**planned**，描述“来报 → 多维表格单向写入；回写同步为后续”）。每卡：序号、图标、标题、cadence、描述、启用 Badge、下次计划运行、`StageBadge`；active 显示运行中提示；未启用显示“已停用，不安排下次运行”。（**UI cadence/nextRunAt 仍为半点展示，实际 tick 60s，以 05 §2.3 为准**。）
+- **运行记录**：`JobRun` 类型（`weekly_brief`/`expiry_reminder`/`archive_completed`/`bitable_sync` 等）中文标签、状态 Badge、群组、耗时、摘要、时间、错误/明细展开；空态“暂无运行记录”（当前已有提醒/周报/归档真实记录）。
+- **归档批次**：`batchKey`、群组、文件、任务数/删除计数、时间、错误；`fileExists`；空态“尚无归档批次”（归档临时测试批次已清理，当前无归档批次）。
+- **周报记录**：`BriefCard`（周区间、标题、状态、模型、发送时间/消息 ID、错误）；当前 1 份 `sent`（2026-12-21~2026-12-27，含 T-0001）。
+- **审计日志**：最近 8 条；动作中文标签映射（`auth.login`/`auth.logout`、`config.*`、`group.*`、`archive.download/export`、`task.create`、`task.complete`、**`automation.run`**、`bot.reply`/`bot.reply_failed` 等）；不展示密钥。
+- **状态/数据源**：加载骨架；`自动化数据加载失败`+重试；刷新失败保留旧数据；`GET /api/admin/automation` → `{schedules,runs(20),runsTotal,batches(10),briefs(10),stats}`；`GET /api/admin/audit-logs?page=1&pageSize=8`；`POST /api/admin/automation/run`。
+- **验证**：本地 Playwright：active Notice 显示、旧“定时调度尚未启用”不再出现、手动菜单 3 项、点击到期提醒返回「发送 0 条提醒」（幂等）；截图 `.state/p4-automation-1440.png`（未入 docs/assets）；**完整 E2E 本轮未重跑**；真实定时触发（周六 11:00/03:00/逾期跨越）未验证；无到期任务手动归档 0 未专项记录。
 
 ### 3.8 配置中心 `/config`（`ConfigPage`，92 KB）
 
@@ -323,7 +324,8 @@
 | `GET /api/admin/archive-batches` | 需登录 | `limit`（1–100，默认 20） | `{items: ArchiveBatchItem[]}` | — |
 | `GET /api/admin/runs` | 需登录 | `jobType,status,page,pageSize`（默认 20） | `{items: JobRunItem[], pagination}` | — |
 | `GET /api/admin/audit-logs` | 需登录 | `page,pageSize`（默认 30） | `{items: AuditLogItem[], pagination}` | — |
-| `GET /api/admin/automation` | 需登录 | — | `AutomationResponse{schedules,runs,runsTotal,batches,briefs,stats}` | — |
+| `GET /api/admin/automation` | 需登录 | — | `AutomationResponse{schedules,runs,runsTotal,batches,briefs,stats}`（schedules: weekly_brief/expiry_reminder/archive_completed=active，bitable_sync=planned） | — |
+| **`POST /api/admin/automation/run`** | 需登录（CSRF） | `jobType=reminders / weekly_brief / archive`（**仅此字段**；无 force 入参） | `{kind, summary}`（reminders: checked/sent/skipped/failed/items；weekly: weekStart/weekEnd/groups/sent/skipped/failed/items；archive: scanned/groups/batches/archivedTasks/deleteFailed/items）；服务端 `force=true`、`triggeredBy=manual`、共用幂等键；写审计 `automation.run` | 400 `VALIDATION_ERROR`；401；403 CSRF；505 等（失败详情）；手动重复提醒返回 sent=0（幂等） |
 | **`GET /api/admin/conversations`** | 需登录 | `page,pageSize,groupId,q`（**阶段二首版**；默认 pageSize 30，页面 50） | `{items:ConversationItem[], pagination, summary:{conversations,messages,incoming,outgoing}, connection:BotConnectionInfo, groups, now}` | 401；400；502/503 |
 | **`GET /api/admin/conversations/:id/messages`** | 需登录 | `page,pageSize,direction=all / incoming / outgoing / at,q`（默认 pageSize 100，上限 200；`sentAt` 升序） | `{conversation:ConversationItem, items:ConversationMessageItem[], pagination}` | 401；404 `CONVERSATION_NOT_FOUND`（含非法 UUID）；400 |
 
@@ -348,7 +350,7 @@
 | 对话内容（阶段二首版） | 历史对话正文（用户消息/来报回复）按**纯文本**渲染，不解析 Markdown/HTML；无 `dangerouslySetInnerHTML`；对话/消息接口均需管理员会话，无写 API；AI 提示词只含**本群**任务与最近对话，不含密钥/其他群数据；`bot.reply` 审计不含正文（仅 messageId/model/latency/replyChars 等）；消息原文仅存 EADAF `Message`（≤4000 字）用于本群上下文与回看 |
 | 路由安全 | 未知路由 `NotFoundPage`；非法 UUID 详情/下载 → 404（不泄露堆栈）；所有管理接口需会话；下载/导出用 `fetch` + Blob 保留可读错误，避免直接跳转绕过 401 处理 |
 | 危险操作 | 登出、状态切换、放弃未保存配置、重新加载配置均 `ConfirmModal`；按钮 loading 防重复；成功/失败有反馈 |
-| 审计与隐私 | 登录/登出（`auth.login`/`auth.logout`）、配置保存、群组变更、测试消息、下载/导出、@ 建任务 `task.create`、`bot.reply`/`bot.reply_failed` 留审计；前端不展示密钥；`/automation` 审计最近 8 条；不展示 `.env` 来源信息；不提供密钥明文查看/下载 |
+| 审计与隐私 | 登录/登出、配置保存、群组变更、测试消息、下载/导出、`task.create`、`task.complete`、`automation.run`、`bot.reply`/`bot.reply_failed` 留审计；前端不展示密钥；`/automation` 审计最近 8 条；不展示 `.env`；不提供密钥明文查看/下载 |
 
 ## 7. 响应式与可访问性
 
@@ -384,7 +386,8 @@
 **阶段二已上线（2026-12-21）**
 - **EADAF SSO 登录页**（无密码输入；`/auth/login` → EADAF 授权；`auth_error`/`logged_out` 状态；用户已实测登录；登出经 EADAF 单点登出）；登录页与 SSO 错误态见 §3.1。
 - 新页面 **历史对话记录**（`/conversations`，工作台 → 历史对话）：会话列表（搜索/项目群/分页）+ 气泡时间线（全部/@来报/来报回复 + 关键词 + 分页）+ 长连接状态条 + 统计 + 空态 3 步引导 + 错误/骨架/stale 提示；只读；**当前已含真实 @ 对话/确认消息**。
-- **@ 建任务 / @ 初始化多维表格** 的可见结果：任务列表/群详情出现新任务（`T-YYYYMMDD-XXXX`）与 `bitableUrl`；历史对话显示回复/链接/确认消息；群组详情“多维表格”链接可跳转。Web 不新增编辑/删除任务入口。
+- **@ 建任务 / @ 初始化多维表格 / @ 完成任务** 的可见结果：任务列表/群详情出现新任务（`T-YYYYMMDD-XXXX`）、完成后状态=已完成/进度 100%/完成时间；`bitableUrl`；历史对话显示回复/链接/提醒/周报/确认消息；群组详情“多维表格”链接可跳转。Web 不新增编辑/删除任务入口（完成后只能由归档流程处理；无改回/删除 UI）。
+- **自动化页（21:20）**：调度器启用 Notice、三项 active、手动运行下拉（提醒/周报/归档）、toast/reload、`automation.run` 审计；见 §3.7。
 - 新 API：`GET /api/admin/conversations`、`GET /api/admin/conversations/:id/messages`（只读；`CONVERSATION_NOT_FOUND` 404）；无写 API；侧栏 `工作台 → 历史对话`，面包屑“工作台 / 历史对话记录”。
 - 数据来自阶段二长连接/@问答/@动作（见 02/05）：每群一条 Conversation（`chat:{chatId}`）+ 入/出站 Message；合成数据 1440/390 实测通过（无横向溢出、0 console error；截图 48/49 清理前），**当前已含真实 @ 对话/确认消息**；未重测真实数据下响应式。
 
@@ -422,4 +425,5 @@
 - [x] QA E2E 最终结果（含公网）：e2e-main **171/171**（时间戳修复后新增 8 项断言；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2；ghost 按钮、登出提示等 P2 修复后复测通过；**无 P0 / 无 P1 / 未关闭 P2**；P3 建议保留（图标可访问名、Temperature 自动夹取无显式提示）。
 - [x] 交互细节（卡片“发送测试消息”入口、表格列、自动化页筛选等）已由 QA 公网 E2E 覆盖；QA 完整报告见 [10-QA验收报告.md](./10-QA验收报告.md)（约 420 行）。
 - [x] **阶段二「历史对话」**：按 `ConversationsPage.tsx` 核对页面文案/筛选/状态/空态/错误态/API（2 个只读接口；`CONVERSATION_NOT_FOUND`）；合成数据 1440/390 实测无横向溢出、0 console error（截图 48/49）；**当前已显示真实 @ 对话/确认消息**；真实数据下响应式未重测。
+- [x] **自动化页/手动运行（21:20，`35fc39b`）**：按 `AutomationPage.tsx`、`scheduler.ts` 核对：active Notice、手动 3 项、toast/loading/reload、schedules active/planned、旧文案条件显示、`.state/p4-automation-1440.png` 本地截图；**本地 Playwright 通过**；完整 E2E 未重跑；真实定时触发未验证。
 - [x] **EADAF SSO 登录（21:00）**：按 `server/sso.ts`、`LoginPage.tsx`、`auth.tsx` 核对：无密码/用户名输入、「使用 EADAF 账号登录」→ `/auth/login`、错误码/已退出提示、登出 `logoutUrl` 跳转、本地 dev-login 仅回环；**用户已实测 SSO 登录**；E2E/smoke/qa:group 已改但未重跑；真实登出/无权限角色/首次改密未实测；docs/10 为旧登录版快照。
