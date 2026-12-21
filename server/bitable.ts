@@ -584,4 +584,76 @@ export async function syncTaskToBitable(params: {
   }
 }
 
+/** 任务状态/进度变化后，更新多维表格中已同步的任务记录（如标记完成）。 */
+export async function updateBitableTaskRecord(params: {
+  groupId: string;
+  chatId: string;
+  token: string;
+  domain: string;
+  task: {
+    id: string;
+    bitableRecordId?: string;
+    taskNo: string;
+    title: string;
+    ownerName: string;
+    status: string;
+    priority: string;
+    startAt?: string | null;
+    dueAt?: string | null;
+    progress?: number;
+    description?: string;
+    sourceType?: string;
+  };
+}): Promise<TaskSyncResult> {
+  try {
+    const groupRow = await currentGroupRow(params.groupId);
+    if (!groupRow) return { synced: false, reason: '群组不存在' };
+    const appToken = String(groupRow.bitableAppToken || extractBitableAppToken(groupRow.bitableUrl) || '');
+    const tableId = String(groupRow.bitableTaskTableId || '');
+    if (!appToken || !tableId) return { synced: false, reason: '多维表格尚未初始化' };
+    if (!params.task.bitableRecordId) return { synced: false, reason: '任务尚未同步到多维表格' };
+    const ctx: BitableContext = { token: params.token, domain: params.domain, chatId: params.chatId };
+    const fields = buildTaskRecordFields({
+      taskNo: params.task.taskNo,
+      title: params.task.title,
+      ownerName: params.task.ownerName,
+      projectName: String(groupRow.projectName || groupRow.name || ''),
+      status: params.task.status,
+      priority: params.task.priority,
+      startAt: params.task.startAt,
+      dueAt: params.task.dueAt,
+      progress: params.task.progress,
+      description: params.task.description,
+      sourceType: params.task.sourceType,
+    });
+    await updateRecord(ctx, appToken, tableId, params.task.bitableRecordId, fields);
+    await getEadafClient().update('taskUpdate', params.task.id, { lastSyncedAt: nowIso() });
+    return { synced: true, recordId: params.task.bitableRecordId };
+  } catch (error) {
+    logger.warn('更新多维表格任务记录失败', { taskId: params.task.id, error: (error as Error).message.slice(0, 200) });
+    return { synced: false, reason: (error as Error).message.slice(0, 240) };
+  }
+}
+
+/** 归档时删除多维表格任务记录；记录不存在视为已删除成功。 */
+export async function deleteBitableTaskRecord(params: {
+  domain: string;
+  token: string;
+  appToken: string;
+  tableId: string;
+  recordId: string;
+}): Promise<{ deleted: boolean; notFound: boolean; error?: string }> {
+  try {
+    await bitableRequest<any>(
+      { token: params.token, domain: params.domain, chatId: '' },
+      'DELETE',
+      `/open-apis/bitable/v1/apps/${params.appToken}/tables/${params.tableId}/records/${params.recordId}`,
+    );
+    return { deleted: true, notFound: false };
+  } catch (error) {
+    if (error instanceof BitableError && error.code === 1254043) return { deleted: true, notFound: true };
+    return { deleted: false, notFound: false, error: (error as Error).message.slice(0, 200) };
+  }
+}
+
 export const __test__ = { extractBitableAppToken, buildTaskRecordFields, textOfField, taskFieldSpecs, projectFieldSpecs };

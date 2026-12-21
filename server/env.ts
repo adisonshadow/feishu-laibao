@@ -83,6 +83,8 @@ export interface AppEnv {
   archiveDir: string;
   /** 是否在本进程启动飞书长连接（同一应用多实例时只有随机一个会收到事件；本地开发应设 false）。 */
   feishuWsEnabled: boolean;
+  /** 是否在本进程启动阶段二调度器（到期提醒 / 每周简报 / 30 天归档）；本地开发应设 false，避免与线上重复发送。 */
+  schedulerEnabled: boolean;
   /** EADAF 单点登录（OAuth2 授权码 + PKCE）。使用 EADAF_APP_ID / EADAF_APP_SECRET 作为 client 凭据。 */
   sso: {
     enabled: boolean;
@@ -134,7 +136,8 @@ export function readEnv(): AppEnv {
     sessionSecret: str('SESSION_SECRET'),
     configEncryptionKey: str('CONFIG_ENCRYPTION_KEY'),
     archiveDir: path.isAbsolute(archiveDirRaw) ? archiveDirRaw : path.resolve(ROOT_DIR, archiveDirRaw),
-    feishuWsEnabled: bool('FEISHU_WS_ENABLED', true),
+  feishuWsEnabled: bool('FEISHU_WS_ENABLED', true),
+  schedulerEnabled: bool('SCHEDULER_ENABLED', true),
     sso: {
       enabled: Boolean(appId && appSecret && ssoFrontendUrl && ssoRedirectUri),
       frontendUrl: ssoFrontendUrl,

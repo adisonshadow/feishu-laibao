@@ -11,6 +11,7 @@ import { HttpError } from './errors';
 import { ROOT_DIR, readEnv } from './env';
 import { logger, safeError } from './logger';
 import {
+  automationRunSchema,
   archiveListQuerySchema,
   auditQuerySchema,
   batchQuerySchema,
@@ -54,6 +55,7 @@ import {
 } from './store';
 import { getBotConnectionInfo, refreshBotConnection } from './bot';
 import { registerAuthRoutes } from './sso';
+import { runAutomationJob } from './scheduler';
 
 function clientIp(req: Request): string {
   return String(req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -258,6 +260,30 @@ export function createApp() {
 
   app.get('/api/admin/automation', async (_req, res) => {
     res.json({ data: await getAutomation() });
+  });
+
+  // 手动触发阶段二自动化任务（到期提醒 / 每周简报 / 30 天归档）；与定时调度共用幂等键。
+  app.post('/api/admin/automation/run', async (req, res) => {
+    const { jobType } = automationRunSchema.parse(req.body);
+    const label = jobType === 'reminders' ? '到期提醒扫描' : jobType === 'weekly_brief' ? '每周简报' : '30 天归档扫描';
+    const result = await runAutomationJob(jobType, { triggeredBy: 'manual', force: true });
+    const summary = result.summary as unknown as Record<string, unknown>;
+    await recordAudit({
+      actorName: req.auth!.username,
+      action: 'automation.run',
+      targetType: 'automation',
+      targetLabel: label,
+      summary: `手动触发：${label}`,
+      detail: {
+        jobType,
+        sent: summary.sent ?? null,
+        archivedTasks: summary.archivedTasks ?? null,
+        batches: summary.batches ?? null,
+        failed: summary.failed ?? null,
+      },
+      ip: clientIp(req),
+    });
+    res.json({ data: result });
   });
 
   // 阶段二首版：群内 @ 来报 与 来报回复的历史对话记录

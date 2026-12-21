@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Table } from 'antd';
+import { App, Button, Dropdown, Table } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
   ArrowRightOutlined,
@@ -10,15 +10,16 @@ import {
   ClockCircleOutlined,
   HistoryOutlined,
   InfoCircleOutlined,
+  PlayCircleOutlined,
   ReloadOutlined,
   SettingOutlined,
   SyncOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ArchiveBatchItem, AuditLogItem, JobRunItem, ScheduleInfo } from '@shared/types';
 import { JOB_TYPE_LABELS } from '@shared/constants';
-import { describeError, getAuditLogs, getAutomation } from '@/api';
+import { describeError, getAuditLogs, getAutomation, runAutomationJob, type AutomationJobKind } from '@/api';
 import { useApi } from '@/hooks/useApi';
 import { PageHeader } from '@/components/PageHeader';
 import { BriefCard } from '@/components/BriefCard';
@@ -230,6 +231,8 @@ function AutomationSkeleton() {
 
 export function AutomationPage() {
   const navigate = useNavigate();
+  const { message } = App.useApp();
+  const [runningJob, setRunningJob] = useState<AutomationJobKind | null>(null);
   const { data, error, loading, reload } = useApi<AutomationBundle>(async () => {
     const [automation, audit] = await Promise.all([
       getAutomation(),
@@ -238,11 +241,27 @@ export function AutomationPage() {
     return { automation, audit };
   }, []);
 
+  const handleManualRun = async (kind: AutomationJobKind) => {
+    setRunningJob(kind);
+    try {
+      const result = await runAutomationJob(kind);
+      const summary = result.summary || {};
+      if (kind === 'reminders') message.success(`到期提醒扫描完成：发送 ${summary.sent ?? 0} 条提醒`);
+      else if (kind === 'weekly_brief') message.success(`每周简报执行完成：发送 ${summary.sent ?? 0} 份周报`);
+      else message.success(`归档扫描完成：归档 ${summary.archivedTasks ?? 0} 条任务`);
+      await reload();
+    } catch (caught) {
+      message.error(describeError(caught));
+    } finally {
+      setRunningJob(null);
+    }
+  };
+
   const header = (
     <PageHeader
       eyebrow="AUTOMATION · 运行策略与记录"
       title="自动化与运行记录"
-      description="每周简报、到期提醒、30 天归档与多维表格同步的策略、计划时间与运行结果。阶段二启用后由调度器按计划执行，当前以策略展示与记录回看为主。"
+      description="每周简报、到期提醒、30 天归档由调度器按计划自动执行；运行结果、归档批次与周报记录实时回看。多维表格同步当前为来报 → 表格单向写入（回写同步为后续能力）。"
       meta={
         data ? (
           <>
@@ -257,6 +276,21 @@ export function AutomationPage() {
       }
       actions={
         <>
+          <Dropdown
+            disabled={runningJob !== null}
+            menu={{
+              items: [
+                { key: 'reminders', label: '立即执行到期提醒扫描' },
+                { key: 'weekly_brief', label: '立即生成并发送本周周报' },
+                { key: 'archive', label: '立即执行 30 天归档扫描' },
+              ],
+              onClick: ({ key }) => void handleManualRun(key as AutomationJobKind),
+            }}
+          >
+            <Button icon={<PlayCircleOutlined />} loading={runningJob !== null}>
+              {runningJob ? '执行中…' : '手动运行'}
+            </Button>
+          </Dropdown>
           <Button icon={<ReloadOutlined spin={loading && Boolean(data)} />} onClick={reload} disabled={loading}>
             {loading && data ? '刷新中…' : '刷新'}
           </Button>
@@ -497,7 +531,7 @@ export function AutomationPage() {
 
       {anyActive ? (
         <Notice tone="success" title="调度器已启用">
-          部分自动化策略已进入运行阶段；运行结果、归档批次与周报记录会持续更新在下方列表。
+          到期提醒、每周简报与 30 天归档已进入运行阶段；运行结果、归档批次与周报记录会持续更新在下方列表。需要立即验证时可用右上角「手动运行」。
         </Notice>
       ) : (
         <div className="stage-banner" role="note">

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { APP_FULL_NAME } from '../shared/constants';
 import { createApp, warmUp } from './app';
 import { startBotRuntime, stopBotRuntime } from './bot';
+import { startScheduler, stopScheduler } from './scheduler';
 import { assertRuntimeSecrets, readEnv } from './env';
 import { logger } from './logger';
 
@@ -32,10 +33,13 @@ async function main(): Promise<void> {
     }
     // 飞书长连接：默认自动启动（可用 FEISHU_WS_ENABLED=false 关闭，本地开发请关闭以免与线上抢事件）。
     startBotRuntime();
+    // 阶段二调度器：到期提醒 / 每周简报 / 30 天归档（SCHEDULER_ENABLED=false 可关闭；本地开发请关闭避免重复发送）。
+    startScheduler();
   });
 
   const shutdown = (signal: string) => {
     logger.info(`收到 ${signal}，正在关闭服务…`);
+    stopScheduler();
     stopBotRuntime();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();

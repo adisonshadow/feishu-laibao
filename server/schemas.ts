@@ -184,6 +184,10 @@ export const batchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).catch(20),
 });
 
+export const automationRunSchema = z.object({
+  jobType: z.enum(['reminders', 'weekly_brief', 'archive']),
+});
+
 export type GroupCreateInput = z.infer<typeof groupCreateSchema>;
 export type GroupUpdateInput = z.infer<typeof groupUpdateSchema>;
 export type ConfigUpdateInput = z.infer<typeof configUpdateSchema>;

@@ -342,7 +342,7 @@ function buildSchedules(config: ConfigPublic, now: Date): ScheduleInfo[] {
       description: '汇总本周完成、进行中、逾期与风险，并生成下周计划，发送到每个启用的群。',
       enabled: config.rules.weeklyBriefEnabled,
       nextRunAt: config.rules.weeklyBriefEnabled ? nextWeeklyBriefAt(now, tz) : null,
-      stage: 'planned',
+      stage: 'active',
     },
     {
       key: 'expiry_reminder',
@@ -351,7 +351,7 @@ function buildSchedules(config: ConfigPublic, now: Date): ScheduleInfo[] {
       description: `对 ${config.rules.reminderLeadHours} 小时内到期及已逾期任务，在群内 @ 责任人；同一阶段只提醒一次。`,
       enabled: config.rules.reminderEnabled,
       nextRunAt: config.rules.reminderEnabled ? nextHalfHour(now) : null,
-      stage: 'planned',
+      stage: 'active',
     },
     {
       key: 'archive_completed',
@@ -360,13 +360,13 @@ function buildSchedules(config: ConfigPublic, now: Date): ScheduleInfo[] {
       description: `已完成任务在多维表格保留 ${config.rules.archiveRetentionDays} 天；到期后先备份本地并校验，再删除多维表格记录。`,
       enabled: config.rules.archiveEnabled,
       nextRunAt: config.rules.archiveEnabled ? nextDailyAt(3, 0, now, tz) : null,
-      stage: 'planned',
+      stage: 'active',
     },
     {
       key: 'bitable_sync',
       title: '多维表格同步',
       cadence: '每 5 分钟',
-      description: '把群成员在多维表格里的状态、负责人、日期等变更同步回 EADAF。',
+      description: '把群成员在多维表格里的状态、负责人、日期等变更同步回 EADAF（阶段二后续，当前为单向写入：来报 → 多维表格）。',
       enabled: true,
       nextRunAt: new Date(now.getTime() + 5 * 60_000).toISOString(),
       stage: 'planned',
@@ -1997,6 +1997,96 @@ export async function createChatTask(input: CreateChatTaskInput): Promise<{ task
     ip: 'feishu-event',
   }).catch(() => undefined);
   return { task, row };
+}
+
+export interface CompleteChatTaskInput {
+  groupId: string;
+  chatId: string;
+  taskNo?: string;
+  taskQuery?: string;
+  actorName?: string;
+  actorOpenId?: string;
+}
+
+export interface CompleteChatTaskResult {
+  ok: boolean;
+  task?: TaskItem;
+  alreadyDone?: boolean;
+  message?: string;
+  candidates?: Array<{ taskNo: string; title: string; status: string }>;
+}
+
+/** 群内 @ 来报 标记任务完成：status=done、completedAt=now、progress=100、archiveStatus=retained（30 天后归档）。 */
+export async function completeChatTask(input: CompleteChatTaskInput): Promise<CompleteChatTaskResult> {
+  const rows = await eadaf.findAll('taskFind', { groupId: input.groupId });
+  const activeRows = rows.filter((row) => s(row.status) !== 'cancelled');
+  const taskNo = String(input.taskNo || '').trim().toUpperCase();
+  const normalize = (value: unknown): string => s(value).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const query = normalize(input.taskQuery);
+  let target: EadafRow | undefined;
+  if (taskNo) {
+    target = rows.find((row) => s(row.taskNo).toUpperCase() === taskNo);
+  } else if (query) {
+    const matches = activeRows.filter((row) => {
+      const title = normalize(row.title);
+      return title.includes(query) || query.includes(title);
+    });
+    if (matches.length === 1) target = matches[0];
+    if (matches.length > 1) {
+      return {
+        ok: false,
+        message: '找到多个匹配的任务，请用任务编号告诉我完成哪一个：',
+        candidates: matches.slice(0, 6).map((row) => ({ taskNo: s(row.taskNo), title: s(row.title), status: s(row.status) })),
+      };
+    }
+  } else {
+    const pending = activeRows.filter((row) => ['todo', 'in_progress', 'blocked'].includes(s(row.status)));
+    if (pending.length === 1) target = pending[0];
+  }
+  if (!target) {
+    return {
+      ok: false,
+      message: '没有找到要完成的任务。请用任务编号（如 T-20261221-0001）或在标题中带上关键词，例如“完成任务 T-20261221-0001”。',
+    };
+  }
+  const currentStatus = s(target.status);
+  const detailBefore = await getGroupDetail(input.groupId).catch(() => null);
+  const mappedBefore = detailBefore?.tasks.find((task) => task.id === s(target!.id));
+  if (currentStatus === 'done') {
+    return {
+      ok: true,
+      alreadyDone: true,
+      task: mappedBefore,
+      message: `任务 ${s(target.taskNo)} 已经是已完成状态，无需重复标记。`,
+    };
+  }
+  if (currentStatus === 'cancelled') {
+    return { ok: false, message: `任务 ${s(target.taskNo)} 已取消，不能标记完成。` };
+  }
+  const now = nowIso();
+  await eadaf.update('taskUpdate', s(target.id), {
+    status: 'done',
+    completedAt: now,
+    progress: 100,
+    archiveStatus: 'retained',
+    lastModifiedAt: now,
+    updatedBy: 'ai_pm',
+  });
+  await eadaf.update('groupUpdate', input.groupId, { lastActivityAt: now }).catch(() => undefined);
+  const detail = await getGroupDetail(input.groupId).catch(() => null);
+  const task = detail?.tasks.find((item) => item.id === s(target!.id)) || mappedBefore;
+  await recordAudit({
+    actorName: input.actorName || '来报',
+    actorType: 'bot',
+    action: 'task.complete',
+    targetType: 'task',
+    targetId: s(target.id),
+    targetLabel: `${s(target.taskNo)} ${s(target.title)}`.slice(0, 120),
+    summary: `群内 @ 来报 标记任务完成 ${s(target.taskNo)}`,
+    detail: { taskNo: s(target.taskNo), completedAt: now, previousStatus: currentStatus },
+    ip: 'feishu-event',
+  }).catch(() => undefined);
+  return { ok: true, task };
 }
 
 export function getAppMeta(now = new Date()): {
