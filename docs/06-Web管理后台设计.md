@@ -1,8 +1,8 @@
 # 06 · Web 管理后台设计
 
-> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：v1.1（**阶段二首版**同步） · 编写日期：2026-12-21
-> 事实来源（2026-12-21 核对）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/schemas.ts`、`server/store.ts`、`shared/types.ts`、`shared/constants.ts` 为准。
-> 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案为「**来报**」。**阶段一公网 QA 已通过**：e2e-main 171/171（时间戳修复后新增 8 项；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172；**阶段二首版（2026-12-21 20:00–20:15）新增「历史对话记录」页**（`/conversations`，合成数据实测通过：1440/390 无横向溢出、0 console error；截图 48/49；**真实 @ 对话待验证**）；其余阶段二入口仅预留。详见 [08-测试与验收清单.md](./08-测试与验收清单.md) 与 [10-QA验收报告.md](./10-QA验收报告.md)（阶段一快照）。
+> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.2（EADAF SSO + @ 动作同步，2026-12-21 21:00）** · 编写日期：2026-12-21
+> 事实来源（2026-12-21 21:00 核对）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Conversations/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/sso.ts`、`server/bitable.ts`、`server/intent.ts`、`server/store.ts`、`shared/types.ts` 为准。
+> 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案为「**来报**」。**阶段一公网 QA（旧本地登录版）**：e2e-main 171/171、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172。**最新（2026-12-21 21:00）**：登录页改为 **EADAF 单点登录**（无密码表单；`/auth/login` 跳 EADAF 授权）；**用户已实测 SSO 登录**；`/conversations` 已含真实 @ 对话；历史对话页合成数据 1440/390 实测通过；**官方 E2E 已改 SSO 版但本轮未重跑**；SSO 登录页/真实历史对话页截图尚未重拍（48/49 为清理前合成数据）；`docs/10` 为阶段一旧登录版快照。详见 08、09 与 [10-QA验收报告.md](./10-QA验收报告.md)。
 
 ## 1. 信息架构与路由
 
@@ -10,7 +10,7 @@
 
 | 路由 | 页面组件 | 导航名称 | 面包屑 | 访问控制 | 说明 |
 |---|---|---|---|---|---|
-| `/login` | `LoginPage` | —（独立全屏布局） | — | 公开；已登录访问会 `Navigate` 到 `redirect`（默认 `/`） | 管理员登录；`?redirect=<站内路径>` 登录后回跳（`sanitizeRedirect` 防开放重定向）；`location.state.loggedOut` 显示已退出提示 |
+| `/login` | `LoginPage`（**EADAF SSO**） | —（独立全屏布局） | — | 公开；已登录访问会 `Navigate` 到 `redirect`（默认 `/`） | **无本地账号密码**：点击「使用 EADAF 账号登录」→ `/auth/login?redirect=…` → EADAF 授权；`?redirect=` 登录后回跳（`sanitizeRedirect` 防开放重定向）；`?logged_out=1` 已退出提示；`?auth_error=<code>` 可读错误；已移除用户名/密码表单 |
 | `/` | `DashboardPage` | **总览**（工作台） | 工作台 / 总览 | 需登录（`RequireAuth` → `AppShell`） | “项目作战室”：配置就绪度、KPI、任务脉搏、即将到期、最近归档、最近动态、群速览、自动化策略 |
 | `/groups` | `GroupsPage` | **项目群组** | 工作台 / 项目群组 | 需登录 | 群组列表/状态 Tab/搜索/接入/编辑/状态切换；`?new=1` 自动打开接入弹窗 |
 | `/groups/:id` | `GroupDetailPage` | 项目群组 → 详情 | 项目群组 / 群组详情 | 需登录 | 项目头图、Chat ID/管理员/多维表格、统计、任务/归档/运行/周报、编辑、测试消息、状态切换 |
@@ -88,14 +88,16 @@
 
 ## 3. 页面逐页设计
 
-### 3.1 登录 `/login`（`LoginPage`，14 KB）
+### 3.1 登录 `/login`（`LoginPage`，**EADAF 单点登录**）
 
-- **访问地址**：本地 `http://127.0.0.1:6099`；测试机公网 **`https://laibao.jiayuanzhizao.com/`**（HTTPS，Nginx 反代 127.0.0.1:6099；已上线）。`document.title` 为“登录 · 来报”。
-- **布局**：左右分栏——左侧品牌/产品价值与视觉展示（`BrandWordmark`、产品名“来报”（全称“来报 · 飞书 AI 虚拟项目经理”）、管理后台/项目作战室标签、功能卖点/插画）；右侧“管理员登录”卡片（`登录后可管理项目群、查看任务与归档、配置模型与飞书应用`）。窄屏单列。
-- **字段**：用户名（`placeholder="admin"`、`autoComplete`、required，1–64）；密码（`type=password` + 显示/隐藏切换按钮，`aria-label` 动态“显示密码/隐藏密码”，required，≤200）。无“记住我”（会话 12h 由服务端 Cookie 决定）。
-- **交互/校验**：前端即时/失焦校验（`touched` 后显示字段错误）；提交 `loginApi`（`POST /api/auth/login`，带 `X-Requested-With: fetch`，`skipAuthRedirect` 防止登录失败触发全局 401 跳转）；加载中禁用/loading；成功 toast“登录成功，欢迎回到项目作战室”并 `navigate(redirect)`；失败在卡片内 `role="alert"` 显示服务端可读消息（`INVALID_CREDENTIALS` / `TOO_MANY_ATTEMPTS` 等）；不显示密码/不把密码写入存储；已登录访问 `/login` → `Navigate` 到 `redirect`。
-- **状态**：`?redirect=` 只接受站内路径；`loggedOut` 状态显示“已安全退出”提示；401/429/网络错误均有可读文案；登录表单错误信息不含用户名是否存在等枚举信息。
-- **安全**：不在前端做“默认密码/演示账号”展示；不提供注册/找回密码（由管理员改 `.env` 并重启，见 07）。
+- **访问地址**：本地 `http://127.0.0.1:6099`；测试机公网 **`https://laibao.jiayuanzhizao.com/`**。`document.title` 为“登录 · 来报”。
+- **布局**：左右分栏——左侧品牌/价值展示；右侧 **EADAF 单点登录卡片**（“EADAF 统一身份认证 / 使用 EADAF 账号登录”），说明“来报管理后台已接入 EADAF 单点登录，不再使用独立账号与密码。点击下方按钮将跳转到 EADAF 完成统一身份认证。”；窄屏单列。
+- **登录入口**：主按钮/链接 **「使用 EADAF 账号登录」** → 站内 `/auth/login?redirect=<站内路径>` → 302 到 EADAF 授权页（OAuth2 授权码 + PKCE S256、state/nonce）；EADAF 回调 `/auth/callback` 由 BFF 换票并建立 `fspm_session`；**页面无用户名/密码输入框（E2E 断言 `input[type=password]`=0、`#login-username`=0）**。
+- **错误/状态**：`?auth_error=` 映射可读文案：`sso_not_configured`（未完成 SSO 配置）、`state_invalid`（请求过期，重新点击登录）、`state_mismatch`（校验失败）、`missing_code`、`access_denied`（已取消授权）、`exchange_failed`、`profile_failed`、`password_change_required`（先到 EADAF 修改初始密码）、`forbidden`（当前 EADAF 账号无来报访问权限）；`?logged_out=1` 显示“你已安全退出。请重新使用 EADAF 账号单点登录进入来报工作台。”。
+- **已登录访问 `/login`**：`Navigate` 到 `redirect`（仅站内）；`redirect` 清洗由 `sanitizeRedirect` 负责（拒 `//`、`/login`、`/auth`、协议、换行等）。
+- **登出**：`POST /api/auth/logout`（带 CSRF 头）→ 清 BFF 会话 Cookie；非 dev 会话返回 `logoutUrl`，前端 `window.location.assign` 到 EADAF 单点登出（`/auth/logout?app=…&post_logout_redirect_uri=…/login?logged_out=1`）；dev-login 会话直接回 `/login?logged_out=1`。
+- **本地开发**：仅回环/非生产公网 + `ALLOW_DEV_LOGIN=1` 时可用 `/auth/dev-login?redirect=/` 或 `POST /api/auth/dev-login`（smoke/qa:group/E2E 第二条）；**生产公网 404**。页面不展示默认密码/演示账号；无注册/找回密码（由 EADAF 负责身份；首次改密在 EADAF）。
+- **安全**：不保存/不接触 EADAF 用户密码；登录页不展示提示词/密钥；`auth_error` 仅展示固定映射文案，不回显任意 query 文本。
 
 ### 3.2 总览 `/`（`DashboardPage`，36 KB）
 
@@ -242,11 +244,11 @@
    - 气泡时间线：按 `sentAt` **升序**（接口默认）分页（页面 `pageSize=100`）；日期分隔（今天/昨天/`M月D日 · 周X`）；入站 **@来报** 靠左（头像/发送者名/时间 + 气泡，`@来报` 标签；`direction=incoming`、`isAtBot=true`），出站 **来报回复** 靠右（“来报回复”标签；`direction=outgoing`、`senderType=bot`）；内容按文本渲染（不解析 Markdown/HTML，防 XSS）；空消息显示“（空消息）”。消息含 `messageKey`、`conversationKey`、`chatId`、`senderOpenId/senderName/senderType`、`content`、`messageType`、`isAtBot`、`sentAt`、`direction`（派生：`senderType==='bot' → outgoing`，否则 `incoming`）。
    - 分页：“第 x / y 页 · 共 N 条消息 · 每页 100 条”；多于 1 页提示“翻页从最早一条开始阅读”；上一页/下一页（`aria-label="上一页消息"/"下一页消息"`）。
 5. **空态与引导**：
-   - 全局无会话且无筛选：空态卡（`connected` 时标题“还没有历史对话”，否则“群里 @来报 提问后，对话会出现在这里”）+ **3 步引导**：① 配置中心填写飞书凭据（App ID/Secret）、保存并测试；② 飞书开放平台申请必需权限 `im:message:send_as_bot`/`im:message.group_at_msg:readonly`、事件与回调选择「使用长连接接收事件」并添加 `im.message.receive_v1`、创建并发布版本；③ 把机器人拉进已接入且 `active` 的群，在群里 `@来报` 提问；附“刷新状态”/“去配置中心”按钮；当前真实 @ 待验证，页面只做引导不伪造数据。
+   - 全局无会话且无筛选：空态卡（`connected` 时标题“还没有历史对话”，否则“群里 @来报 提问后，对话会出现在这里”）+ **3 步引导**：① 配置中心填写飞书凭据（App ID/Secret）、保存并测试；② 飞书开放平台申请必需权限 `im:message:send_as_bot`/`im:message.group_at_msg:readonly`、事件与回调选择「使用长连接接收事件」并添加 `im.message.receive_v1`、创建并发布版本；③ 把机器人拉进已接入且 `active` 的群，在群里 `@来报` 提问；附“刷新状态”/“去配置中心”按钮；当前真实 @ 已由用户实测通过（2026-12-21），页面只做引导不伪造数据。
    - 筛选无匹配：“没有找到匹配的会话”+ 清除搜索与群组筛选/刷新；当前项目群无会话的说明。
    - 会话无消息/筛选无消息：“这个会话还没有消息 / 没有符合条件的消息”；右侧未选会话提示“选择会话后即可查看群内 @来报 的提问、来报的回复与完整时间线”。
    - 错误态：首屏“历史对话加载失败”+重试；消息“消息加载失败”/`CONVERSATION_NOT_FOUND` →“会话不存在或已被删除”+刷新会话列表；列表刷新失败显示 Notice“会话列表刷新失败，当前展示上一次加载的数据”；骨架（`正在加载历史对话/消息`，`role=status`）；空态引导不遮挡已加载的旧数据。
-6. **数据来源与语义**：左列表 = `GET /api/admin/conversations`；右消息 = `GET /api/admin/conversations/:id/messages`；**每群一条 Conversation**（`threadKey=chat:{chatId}`、`type=group_chat`、`title={项目名} · 群内对话`、`status=active`）；`Message` 入站/出站见 03/05。当前**合成对话/消息测试数据已清理**；真实 @ 记录待验证；截图 48/49 为清理前合成数据。
+6. **数据来源与语义**：左列表 = `GET /api/admin/conversations`；右消息 = `GET /api/admin/conversations/:id/messages`；**每群一条 Conversation**（`threadKey=chat:{chatId}`、`type=group_chat`、`title={项目名} · 群内对话`、`status=active`）；`Message` 入站/出站见 03/05。**当前已含真实 @ 对话/补发确认消息**；截图 48/49 为清理前合成数据；真实数据下未重测 390 响应式。
 7. **响应式/可访问性**：1440 两栏（列表 + 时间线）；1280 保持可读；390 移动端单栏——会话列表与时间线互斥切换（可选会话后进入时间线、顶部“返回会话列表”）；无页面级横向溢出；`aria-label`（搜索会话/消息、按项目群筛选、分页、会话列表、dialog 等）、`role=status`/`aria-live`；时间线/按钮键盘可达；气泡与状态不只靠颜色（文字+图标）。**合成数据实测：1440 与 390 无横向溢出、0 console error；未做真实 @ 数据验收。**
 
 **API 契约（新增，2026-12-21；只读）**
@@ -291,14 +293,17 @@
 
 ## 5. 后台 API 契约摘要
 
-> 同源 BFF；**成功 `{data: ...}`**；**失败 `{error:{code,message,details?}}`**；除 `GET /healthz`（别名 `/api/health`）、`GET /api/auth/me`、`POST /api/auth/login` 外，`/api/admin/*` 均需有效会话 Cookie；所有写方法（含登录/登出）须带 **`X-Requested-With: fetch`**（否则 403 `CSRF_REQUIRED`）。Cookie `fspm_session`：HttpOnly、SameSite=Lax、Path=/、12h；HTTPS 下 Secure。
+> 同源 BFF；**成功 `{data: ...}`**；**失败 `{error:{code,message,details?}}`**；除 `GET /healthz`（别名 `/api/health`）、`GET /api/auth/me`、`GET /auth/login`、`GET /auth/callback`、本地 `dev-login` 等登录入口外，`/api/admin/*` 均需有效会话 Cookie；所有写方法（含登出）须带 **`X-Requested-With: fetch`**（否则 403 `CSRF_REQUIRED`）。Cookie `fspm_session`：HttpOnly、SameSite=Lax、Path=/、12h；HTTPS 下 Secure。**旧 `POST /api/auth/login` 已删除（404）；登录改为 EADAF SSO（2026-12-21 21:00）。**
 
 | 方法与路径 | 鉴权 | 请求 | 成功响应（`data`） | 主要错误 |
 |---|---|---|---|---|
 | `GET /healthz`、`GET /api/health` | 公开 | — | `{ok, service:"fspm-admin", version, time, eadaf:{configured, reachable, error?}}`（200/503） | — |
-| `POST /api/auth/login` | 公开（需 CSRF 头） | `{username, password}` | `{user:{username,displayName,role:"admin"}, meta}` + Set-Cookie | 400 `VALIDATION_ERROR`；401 `INVALID_CREDENTIALS`；429 `TOO_MANY_ATTEMPTS` |
-| `POST /api/auth/logout` | 可选会话（需 CSRF 头） | — | `{ok:true}`；清 Cookie | 403 `CSRF_REQUIRED` |
-| `GET /api/auth/me` | 公开 | — | `{authenticated, user?, meta}` | — |
+| ~~`POST /api/auth/login`~~ | **已删除** | — | 404（旧本地账号密码登录） | — |
+| `GET /auth/login` | 公开 | `?redirect=<站内路径>` | 302 到 `{EADAF_FRONTEND}/oauth/authorize`（`client_id`、`redirect_uri`、`response_type=code`、`scope=openid profile`、`state`、`nonce`、`code_challenge`、`S256`）；设 `fspm_login_state` Cookie（10 分钟） | 未配置 SSO → 302 `/login?auth_error=sso_not_configured` |
+| `GET /auth/callback` | 公开（校验 state+Cookie） | `?code&state`（飞书/ EADAF 回调） | 换票/读资料/建 `fspm_session` 后 302 站内 `redirect`；写 `auth.login` 审计 | 302 `/login?auth_error=state_invalid / state_mismatch / missing_code / access_denied / exchange_failed / profile_failed / password_change_required / forbidden` |
+| `POST /api/auth/logout` | 可选会话（需 CSRF 头） | — | `{ok:true, logoutUrl?}`；清 `fspm_session`；EADAF 会话返回单点登出 URL；dev 会话无 URL | 403 `CSRF_REQUIRED` |
+| `GET /api/auth/me` | 公开 | — | `{authenticated, user?, meta}`（user 含 `eadafUserId?`、`roleCodes?`、`authSource?`） | — |
+| `GET /auth/dev-login`、`POST /api/auth/dev-login` | **仅本地**：`ALLOW_DEV_LOGIN=1` 且回环/非生产公网 | `?redirect` / `{username?, displayName?}` | 写 dev Session（`authSource='dev'`）并 302/返回 `{user,meta}` | 生产公网或未开启 → **404** |
 | `GET /api/admin/dashboard` | 需登录 | — | `DashboardData` | 401/502/503 |
 | `GET /api/admin/config` | 需登录 | — | `ConfigResponse{config,status,runtime}` | 401/500 `SECRET_DECRYPT_FAILED` |
 | `PUT /api/admin/config` | 需登录（CSRF） | `ConfigUpdateInput`（密钥空/不传=不变） | `ConfigResponse` | 400 `VALIDATION_ERROR`；500 解密失败 |
@@ -331,17 +336,19 @@
 | 层面 | 设计/实现 |
 |---|---|
 | 会话引导 | `AuthProvider` 启动 `GET /api/auth/me`；加载中显示 `AuthSplash`；匿名则 `RequireAuth` 重定向 `/login?redirect=<原站内路径>`；已登录访问 `/login` 直接回 `redirect` |
-| 开放重定向防护 | `sanitizeRedirect`/`buildLoginRedirect` 只接受站内路径（拒绝 `//`、协议、站外域名等）；默认 `/` |
+| 开放重定向防护 | `sanitizeRedirect`（BFF，`/auth/login` 与 callback 使用）与前端 `buildLoginRedirect` 只接受站内路径（拒绝 `//`、`/login`、`/auth/`、协议、换行、站外域名等）；默认 `/` |
 | 401 全局处理 | `api.ts` 在 401 时派发 `fspm:unauthorized`（登录请求 `skipAuthRedirect` 除外）；`AuthProvider` 清空用户态；受保护路由跳登录并保留回跳路径 |
-| CSRF | 前端所有请求带 `X-Requested-With: fetch`（`apiRequest` 与下载/导出 `fetch` 均带）；写请求由 BFF 校验；`credentials:'include'` 同源 Cookie |
-| Cookie/存储 | 会话仅 HttpOnly Cookie；**不把 Token/密码/密钥写入 localStorage/sessionStorage/URL**；页面状态仅内存 |
-| 密码输入 | 密码字段 `type=password` + 显示/隐藏；不自动填充到日志/提示；登录失败统一文案；不在前端校验“用户是否存在” |
+| CSRF | 前端所有请求带 `X-Requested-With: fetch`（`apiRequest` 与下载/导出 `fetch` 均带）；写请求（含 `POST /api/auth/logout`）由 BFF 校验；`credentials:'include'` 同源 Cookie；SSO 登录入口为 GET 跳转，不用 CSRF |
+| Cookie/存储 | `fspm_session`（12h）与登录 state Cookie 仅 HttpOnly；**不把 Token/密码/密钥写入 localStorage/sessionStorage/URL**；页面状态仅内存；OAuth `code` 仅在回调 query 中，由 BFF 换票 |
+| 密码输入 | **已随本地登录移除**：登录页无 `input[type=password]`、无用户名输入；用户密码只在 EADAF 授权页输入，来报不接触；首次登录/重置后须先在 EADAF 改初始密码（`password_change_required` 阻断） |
+| SSO 会话安全 | OAuth2 授权码 + PKCE S256；state 随机 + `fspm_login_state` Cookie（10 分钟）+ 内存一次性 handshake；state 不匹配/过期即失败；同浏览器重新登录清旧会话；`SSO_ALLOWED_ROLE_CODES` 可选白名单（空=不限制）；登出返回 EADAF 单点登出 URL；`auth.login`/`auth.logout` 写审计 |
+| 本地 dev-login 边界 | `ALLOW_DEV_LOGIN` 默认 `0`；仅回环/非生产公网启用 `/auth/dev-login`、`POST /api/auth/dev-login`（`authSource='dev'`）；生产公网 404；页面不展示入口；仅供本机 smoke/qa:group/E2E 第二条 |
 | 密钥不回显 | 配置页仅展示掩码与“留空保持不变”；`updateConfig` 只提交新输入的非空密钥；页面从不渲染密文/明文；测试结果不返回密钥；错误不拼接密钥 |
 | XSS/内容安全 | React 默认转义；不使用 `dangerouslySetInnerHTML` 渲染用户/模型内容；外链仅 http(s) 且 `rel="noopener noreferrer"`；生产 CSP（`script-src 'self'` 等；`style-src 'unsafe-inline'` 兼容 AntD）由 BFF 下发；`X-Frame-Options: DENY` 等安全头 |
 | 对话内容（阶段二首版） | 历史对话正文（用户消息/来报回复）按**纯文本**渲染，不解析 Markdown/HTML；无 `dangerouslySetInnerHTML`；对话/消息接口均需管理员会话，无写 API；AI 提示词只含**本群**任务与最近对话，不含密钥/其他群数据；`bot.reply` 审计不含正文（仅 messageId/model/latency/replyChars 等）；消息原文仅存 EADAF `Message`（≤4000 字）用于本群上下文与回看 |
 | 路由安全 | 未知路由 `NotFoundPage`；非法 UUID 详情/下载 → 404（不泄露堆栈）；所有管理接口需会话；下载/导出用 `fetch` + Blob 保留可读错误，避免直接跳转绕过 401 处理 |
 | 危险操作 | 登出、状态切换、放弃未保存配置、重新加载配置均 `ConfirmModal`；按钮 loading 防重复；成功/失败有反馈 |
-| 审计与隐私 | 配置保存、群组变更、测试消息、下载/导出等留审计；前端不展示密钥；`/automation` 审计最近 8 条；不展示 `.env` 来源信息；不提供密钥明文查看/下载 |
+| 审计与隐私 | 登录/登出（`auth.login`/`auth.logout`）、配置保存、群组变更、测试消息、下载/导出、@ 建任务 `task.create`、`bot.reply`/`bot.reply_failed` 留审计；前端不展示密钥；`/automation` 审计最近 8 条；不展示 `.env` 来源信息；不提供密钥明文查看/下载 |
 
 ## 7. 响应式与可访问性
 
@@ -374,10 +381,12 @@
 **阶段一明确没有**
 - 任务/存档/群组/审计的编辑或删除（无入口；后端无对应管理路由）；独立用户/角色管理；SSO；找回密码/修改密码页面；独立审计页；手动触发提醒/周报/归档/同步；多维表格内嵌编辑；移动端原生 App；暗色主题切换；i18n（仅中文）。
 
-**阶段二首版已上线（2026-12-21 20:00–20:15）**
-- 新页面 **历史对话记录**（`/conversations`，工作台 → 历史对话）：会话列表（搜索/项目群/分页）+ 气泡时间线（全部/@来报/来报回复 + 关键词 + 分页）+ 长连接状态条（connected/已连接·待补权限/重连/失败/未启用/idle）+ 统计（会话数/消息数/@来报/来报回复）+ 空态 3 步引导 + 错误/骨架/stale 提示；只读。
+**阶段二已上线（2026-12-21）**
+- **EADAF SSO 登录页**（无密码输入；`/auth/login` → EADAF 授权；`auth_error`/`logged_out` 状态；用户已实测登录；登出经 EADAF 单点登出）；登录页与 SSO 错误态见 §3.1。
+- 新页面 **历史对话记录**（`/conversations`，工作台 → 历史对话）：会话列表（搜索/项目群/分页）+ 气泡时间线（全部/@来报/来报回复 + 关键词 + 分页）+ 长连接状态条 + 统计 + 空态 3 步引导 + 错误/骨架/stale 提示；只读；**当前已含真实 @ 对话/确认消息**。
+- **@ 建任务 / @ 初始化多维表格** 的可见结果：任务列表/群详情出现新任务（`T-YYYYMMDD-XXXX`）与 `bitableUrl`；历史对话显示回复/链接/确认消息；群组详情“多维表格”链接可跳转。Web 不新增编辑/删除任务入口。
 - 新 API：`GET /api/admin/conversations`、`GET /api/admin/conversations/:id/messages`（只读；`CONVERSATION_NOT_FOUND` 404）；无写 API；侧栏 `工作台 → 历史对话`，面包屑“工作台 / 历史对话记录”。
-- 数据来自阶段二首版长连接/@回复（见 02/05）：每群一条 Conversation（`chat:{chatId}`）+ 入/出站 Message；当前**合成数据公网实测通过**（1440 与 390 无横向溢出、0 console error；截图 48/49），**合成数据已清理，真实 @ 对话待验证**。
+- 数据来自阶段二长连接/@问答/@动作（见 02/05）：每群一条 Conversation（`chat:{chatId}`）+ 入/出站 Message；合成数据 1440/390 实测通过（无横向溢出、0 console error；截图 48/49 清理前），**当前已含真实 @ 对话/确认消息**；未重测真实数据下响应式。
 
 **阶段二/后续扩展点（规划）**
 - 自动化页：`stage` 由 `planned` 转 `active`、真实 `JobRun`/`WeeklyBrief`/`ArchiveBatch` 展示；可加“手动重试/补发/触发归档”受控操作（需权限与审计）、失败明细展开、按群筛选。
@@ -412,4 +421,5 @@
 - [x] `pnpm typecheck` 0 error、`pnpm build` exit 0（QA 复核）；官方 E2E `tests/e2e/admin.spec.ts` + `playwright.config.ts` 公网 **2/2** 通过（**阶段二首版已补历史对话页并复跑 2/2**；默认 `http://127.0.0.1:6099`，支持 `E2E_BASE_URL` 指向 `https://laibao.jiayuanzhizao.com`）。
 - [x] QA E2E 最终结果（含公网）：e2e-main **171/171**（时间戳修复后新增 8 项断言；修复前 163/163）、响应式/a11y 45/45、官方 E2E 2/2；ghost 按钮、登出提示等 P2 修复后复测通过；**无 P0 / 无 P1 / 未关闭 P2**；P3 建议保留（图标可访问名、Temperature 自动夹取无显式提示）。
 - [x] 交互细节（卡片“发送测试消息”入口、表格列、自动化页筛选等）已由 QA 公网 E2E 覆盖；QA 完整报告见 [10-QA验收报告.md](./10-QA验收报告.md)（约 420 行）。
-- [x] **阶段二首版「历史对话」**：按 `ConversationsPage.tsx` 核对页面文案/筛选/状态/空态/错误态/API（2 个只读接口；`CONVERSATION_NOT_FOUND`）；**合成数据公网实测**：会话列表/消息过滤/搜索/刷新/空态，1440 与 390 无横向溢出、0 console error（截图 48/49）；**真实 @ 数据未验证**；页面/接口测试为 lead 实测，非 QA 报告范围（QA 报告为阶段一快照）。
+- [x] **阶段二「历史对话」**：按 `ConversationsPage.tsx` 核对页面文案/筛选/状态/空态/错误态/API（2 个只读接口；`CONVERSATION_NOT_FOUND`）；合成数据 1440/390 实测无横向溢出、0 console error（截图 48/49）；**当前已显示真实 @ 对话/确认消息**；真实数据下响应式未重测。
+- [x] **EADAF SSO 登录（21:00）**：按 `server/sso.ts`、`LoginPage.tsx`、`auth.tsx` 核对：无密码/用户名输入、「使用 EADAF 账号登录」→ `/auth/login`、错误码/已退出提示、登出 `logoutUrl` 跳转、本地 dev-login 仅回环；**用户已实测 SSO 登录**；E2E/smoke/qa:group 已改但未重跑；真实登出/无权限角色/首次改密未实测；docs/10 为旧登录版快照。
