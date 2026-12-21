@@ -1,6 +1,6 @@
 # 06 · Web 管理后台设计
 
-> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.3（自动化页调度器/手动运行 + @ 完成任务，2026-12-21 21:20，`35fc39b`）** · 编写日期：2026-12-21
+> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.4（多维表格优化/意图修复 + 模型选项，2026-12-21 21:45，`73e981b` / `3de8724`）** · 编写日期：2026-12-21
 > 事实来源（2026-12-21 21:00 核对）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Conversations/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/sso.ts`、`server/bitable.ts`、`server/intent.ts`、`server/store.ts`、`shared/types.ts` 为准。
 > 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案为「**来报**」。**阶段一公网 QA（旧本地登录版）**：e2e-main 171/171、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172。**最新（2026-12-21 21:00）**：登录页改为 **EADAF 单点登录**（无密码表单；`/auth/login` 跳 EADAF 授权）；**用户已实测 SSO 登录**；`/conversations` 已含真实 @ 对话；历史对话页合成数据 1440/390 实测通过；**官方 E2E 已改 SSO 版但本轮未重跑**；SSO 登录页/真实历史对话页截图尚未重拍（48/49 为清理前合成数据）；`docs/10` 为阶段一旧登录版快照。详见 08、09 与 [10-QA验收报告.md](./10-QA验收报告.md)。
 
@@ -178,7 +178,7 @@
 | 字段/模块 | 控件 | 说明（界面实际文案/校验） |
 |---|---|---|
 | 模型提供方 `modelProvider` | 只读卡片 | 固定显示 DeepSeek（只读）；写入仍保留 `modelProvider` 默认 `deepseek` |
-| 模型名称 `modelName` | `AutoComplete` | 建议项来自 `MODEL_SUGGESTIONS`（`deepseek-chat` 推荐、`deepseek-reasoner`、`deepseek-v4-pro`、`deepseek-flash`）；可自由输入兼容模型；1–80 字符 |
+| 模型名称 `modelName` | `AutoComplete` | 建议项来自 `MODEL_SUGGESTIONS`，**仅两款且顺序**：`deepseek-flash`（快速 · 低延迟，**推荐/默认**）、`deepseek-v4-pro`（更强推理 · 成本更高）；可自由输入兼容 OpenAI 协议的自定义模型 ID；1–80 字符；**不列旧 `deepseek-chat`/`deepseek-reasoner`**；aside/hint 已同步 |
 | API Base URL `modelBaseUrl` | 输入框 | 默认 `https://api.deepseek.com`；须 `http(s)://`；空串被拒 |
 | 模型 API Key `modelApiKey` | 密码输入 + 显示/隐藏 | 已配置：`{mask}（留空保持不变）`；未配置：提示填写；**留空不提交**（`updateConfig` 只带本次新输入的非空值）；≤512；服务端加密；只写不读 |
 | Temperature `modelTemperature` | Slider + InputNumber | 0–2，默认 0.2；数值 aria-label |
@@ -249,7 +249,7 @@
    - 筛选无匹配：“没有找到匹配的会话”+ 清除搜索与群组筛选/刷新；当前项目群无会话的说明。
    - 会话无消息/筛选无消息：“这个会话还没有消息 / 没有符合条件的消息”；右侧未选会话提示“选择会话后即可查看群内 @来报 的提问、来报的回复与完整时间线”。
    - 错误态：首屏“历史对话加载失败”+重试；消息“消息加载失败”/`CONVERSATION_NOT_FOUND` →“会话不存在或已被删除”+刷新会话列表；列表刷新失败显示 Notice“会话列表刷新失败，当前展示上一次加载的数据”；骨架（`正在加载历史对话/消息`，`role=status`）；空态引导不遮挡已加载的旧数据。
-6. **数据来源与语义**：左列表 = `GET /api/admin/conversations`；右消息 = `GET /api/admin/conversations/:id/messages`；**每群一条 Conversation**（`threadKey=chat:{chatId}`、`type=group_chat`、`title={项目名} · 群内对话`、`status=active`）；`Message` 入站/出站见 03/05。**当前已含真实 @ 对话/补发确认消息**；截图 48/49 为清理前合成数据；真实数据下未重测 390 响应式。
+6. **数据来源与语义**：左列表 = `GET /api/admin/conversations`；右消息 = `GET /api/admin/conversations/:id/messages`；**每群一条 Conversation**（`threadKey=chat:{chatId}`、`type=group_chat`、`title={项目名} · 群内对话`、`status=active`）；`Message` 入站/出站见 03/05。**当前已含真实 @ 对话/提醒/周报/补发确认消息**；**历史保留“优化多维表格”误判消息 + 群内纠错说明**（`om_x100b7da68b765ca0dda093e9c48c786`）；当前任务仅 T-0001（已由用户完成 done/retained）；截图 48/49 为清理前合成数据；真实数据下未重测 390 响应式。
 7. **响应式/可访问性**：1440 两栏（列表 + 时间线）；1280 保持可读；390 移动端单栏——会话列表与时间线互斥切换（可选会话后进入时间线、顶部“返回会话列表”）；无页面级横向溢出；`aria-label`（搜索会话/消息、按项目群筛选、分页、会话列表、dialog 等）、`role=status`/`aria-live`；时间线/按钮键盘可达；气泡与状态不只靠颜色（文字+图标）。**合成数据实测：1440 与 390 无横向溢出、0 console error；未做真实 @ 数据验收。**
 
 **API 契约（新增，2026-12-21；只读）**
@@ -272,7 +272,7 @@
 | `timezone` | 1–64；合法 IANA 时区 | `Asia/Shanghai` |
 | `promptGuidance` | ≤4000 字符 | 空 |
 | `modelProvider` | 1–40 | `deepseek` |
-| `modelName` | 1–80 | `deepseek-chat`（`DEFAULT_MODEL_NAME`） |
+| `modelName` | 1–80 | `deepseek-flash`（`DEFAULT_MODEL_NAME`） |
 | `modelBaseUrl` | 空或 http(s) URL，≤255；保存时服务端拒绝空串 | `https://api.deepseek.com`（`DEFAULT_MODEL_BASE_URL`） |
 | `modelApiKey` | ≤512；空/不传=不变；非空=覆盖加密 | 首次可由 `DEEPSEEK_API_KEY` 引导 |
 | `modelTemperature` | number 0–2 | 0.2 |
@@ -388,6 +388,7 @@
 - 新页面 **历史对话记录**（`/conversations`，工作台 → 历史对话）：会话列表（搜索/项目群/分页）+ 气泡时间线（全部/@来报/来报回复 + 关键词 + 分页）+ 长连接状态条 + 统计 + 空态 3 步引导 + 错误/骨架/stale 提示；只读；**当前已含真实 @ 对话/确认消息**。
 - **@ 建任务 / @ 初始化多维表格 / @ 完成任务** 的可见结果：任务列表/群详情出现新任务（`T-YYYYMMDD-XXXX`）、完成后状态=已完成/进度 100%/完成时间；`bitableUrl`；历史对话显示回复/链接/提醒/周报/确认消息；群组详情“多维表格”链接可跳转。Web 不新增编辑/删除任务入口（完成后只能由归档流程处理；无改回/删除 UI）。
 - **自动化页（21:20）**：调度器启用 Notice、三项 active、手动运行下拉（提醒/周报/归档）、toast/reload、`automation.run` 审计；见 §3.7。
+- **多维表格优化（21:40，`73e981b`）**：群内 @ 可升级 Base（5 表/19·12·10·10·8 字段/5+2 视图）；Web 无新增页面/按钮；任务页可见 T-0001 已完成（状态=已完成、进度 100%、完成时间）、实际完成日期已写回 Bitable；历史保留误判+纠错。**真实群重发优化待验证；仪表盘/条件格式/甘特分组未做**。
 - 新 API：`GET /api/admin/conversations`、`GET /api/admin/conversations/:id/messages`（只读；`CONVERSATION_NOT_FOUND` 404）；无写 API；侧栏 `工作台 → 历史对话`，面包屑“工作台 / 历史对话记录”。
 - 数据来自阶段二长连接/@问答/@动作（见 02/05）：每群一条 Conversation（`chat:{chatId}`）+ 入/出站 Message；合成数据 1440/390 实测通过（无横向溢出、0 console error；截图 48/49 清理前），**当前已含真实 @ 对话/确认消息**；未重测真实数据下响应式。
 
