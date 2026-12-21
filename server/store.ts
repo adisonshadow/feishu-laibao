@@ -44,7 +44,7 @@ import { decryptSecret, encryptSecret, maskSecret, sha256Hex } from './crypto';
 import { ROOT_DIR, readEnv } from './env';
 import { getEadafClient, type EadafRow } from './eadaf';
 import { HttpError, badRequest, notFound } from './errors';
-import { FeishuApiError, getTenantAccessToken, sendGroupText, testFeishuCredentials } from './feishu';
+import { FeishuApiError, getBotInfoStatus, getTenantAccessToken, sendGroupText, testFeishuCredentials } from './feishu';
 import { testDeepSeekConnection } from './deepseek';
 import {
   computeGroupStats,
@@ -902,6 +902,16 @@ export async function pingGroup(id: string, input: { text?: string }, actorName:
   const text = (input.text || '').trim() || defaultText;
   try {
     const token = await getTenantAccessToken({ domain, appId: config.feishu.appId, appSecret });
+    // 先做前置自检，避免把「应用没开机器人能力 / 没开权限」误报成普通的发送失败或机器人不在群。
+    const botStatus = await getBotInfoStatus({ domain, token: token.token });
+    if (!botStatus.ok) throw new FeishuApiError(botStatus.message, 422, botStatus.code);
+    if (token.scope && !token.scope.includes('im:message:send_as_bot')) {
+      throw new FeishuApiError(
+        '飞书应用缺少发送消息权限：im:message:send_as_bot。请到飞书开发者后台「权限管理」申请开通，并创建版本发布后重试',
+        422,
+        99991672,
+      );
+    }
     const sent = await sendGroupText({ domain, token: token.token, chatId: s(row.chatId), text });
     const sentAt = nowIso();
     await recordAudit({

@@ -20,16 +20,34 @@ export function normalizeFeishuDomain(domain?: string): string {
   return value;
 }
 
-function explainFeishuError(code: number | null, msg: string): string {
+/** 从飞书 99991672 / 230027 的原始消息里提取缺失的 scope 列表（便于给出可执行提示）。 */
+export function extractFeishuMissingScopes(msg: string): string[] {
+  const text = String(msg || '');
+  const match = text.match(/\[([a-z][a-z0-9_.:-]*(?:\s*,\s*[a-z][a-z0-9_.:-]*)*)\]/i);
+  if (!match) return [];
+  return match[1]
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.includes(':'));
+}
+
+export function explainFeishuError(code: number | null, msg: string): string {
   const text = String(msg || '').trim();
+  if (code === 11205) return '飞书应用尚未开启机器人能力，请到飞书开发者后台「应用能力 → 机器人」启用并创建版本发布';
   if (code === 10003 || code === 20048) return '飞书 App ID 无效或应用不存在，请核对应用凭证';
   if (code === 10014 || code === 20002 || code === 20130) return '飞书 App Secret 无效或应用认证失败，请核对应用凭证';
   if (code === 20069) return '飞书应用未启用或版本未发布，请先在飞书开发者后台发布应用版本';
   if (code === 99991663 || code === 99991661) return '飞书访问凭证无效或已过期，请稍后重试；若持续失败请核对应用发布状态';
   if (code === 230002) return '机器人不在目标群中，请先把机器人拉进群';
   if (code === 230013 || code === 230001) return '找不到目标群或机器人无权访问该群，请核对 chat_id 与群内机器人';
-  if (code === 230027) return '飞书应用缺少发送消息所需权限，请到飞书开发者后台申请并发布版本';
-  if (code === 99991672 || code === 99991679) return '飞书应用缺少所需权限，请到飞书开发者后台申请并发布版本';
+  if (code === 230027 || code === 99991672 || code === 99991679) {
+    const missing = extractFeishuMissingScopes(text);
+    const label = code === 230027 ? '发送消息所需权限' : '应用身份权限';
+    if (missing.length) {
+      return `飞书应用缺少${label}：${missing.join('、')}。请到飞书开发者后台「权限管理」申请开通，并创建版本发布后重试`;
+    }
+    return `飞书应用缺少${label}，请到飞书开发者后台「权限管理」申请并发布版本`;
+  }
   if (code === 99991400) return '飞书接口触发频率限制，请稍后重试';
   return text ? `飞书接口返回错误：${text}` : '飞书接口调用失败';
 }
@@ -84,6 +102,27 @@ function accountsDomainFor(domain: string): string {
 export interface FeishuTenantToken {
   token: string;
   expire: number;
+  /** 当前 token 实际生效的应用身份权限（新 OAuth 接口返回 scope；旧接口可能为空）。 */
+  scope?: string[];
+}
+
+/** 阶段二 MVP 所需的应用身份权限；测试凭据时用于提示缺失项。 */
+export const FEISHU_CORE_SCOPES = [
+  'im:message:send_as_bot',
+  'im:chat:readonly',
+  'im:message.group_at_msg:readonly',
+  'bitable:app',
+] as const;
+
+export function parseFeishuScope(raw: unknown): string[] | undefined {
+  if (Array.isArray(raw)) return raw.map((item) => String(item).trim()).filter(Boolean);
+  if (typeof raw === 'string') return raw.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
+  return undefined;
+}
+
+export function missingFeishuScopes(scopes?: string[]): string[] {
+  if (!scopes) return [];
+  return FEISHU_CORE_SCOPES.filter((scope) => !scopes.includes(scope));
 }
 
 export async function getTenantAccessToken(params: {
@@ -108,7 +147,12 @@ export async function getTenantAccessToken(params: {
     });
     const accessToken = payload?.access_token || payload?.tenant_access_token;
     if (accessToken) {
-      return { token: String(accessToken), expire: Number(payload?.expires_in ?? payload?.expire) || 7200 };
+      const scope = parseFeishuScope(payload?.scope);
+      return {
+        token: String(accessToken),
+        expire: Number(payload?.expires_in ?? payload?.expire) || 7200,
+        ...(scope ? { scope } : {}),
+      };
     }
     primaryError = new FeishuApiError('飞书 OAuth 接口未返回 access_token', 502);
   } catch (error) {
@@ -137,7 +181,19 @@ export interface FeishuBotInfo {
   openId: string;
 }
 
-export async function getBotInfo(params: { domain?: string; token: string }): Promise<FeishuBotInfo | null> {
+export interface FeishuBotStatus {
+  ok: boolean;
+  bot: FeishuBotInfo | null;
+  code: number | null;
+  message: string;
+}
+
+/**
+ * 读取机器人信息并保留失败原因。
+ * 常见失败：11205「app do not have bot」= 应用还没有开启机器人能力；
+ * 这在只测「凭据有效」时会被忽略，导致用户以为机器人已就绪，因此单独返回。
+ */
+export async function getBotInfoStatus(params: { domain?: string; token: string }): Promise<FeishuBotStatus> {
   const domain = normalizeFeishuDomain(params.domain);
   try {
     const payload = await feishuRequest<any>({
@@ -147,12 +203,26 @@ export async function getBotInfo(params: { domain?: string; token: string }): Pr
       token: params.token,
     });
     const bot = payload?.bot || payload?.data?.bot || payload?.data || null;
-    if (!bot) return null;
-    return { name: String(bot.app_name || bot.name || ''), openId: String(bot.open_id || '') };
-  } catch {
-    // 机器人信息是增强信息；拿不到不影响凭据有效性判断。
-    return null;
+    if (!bot || (!bot.app_name && !bot.name && !bot.open_id)) {
+      return { ok: false, bot: null, code: null, message: '飞书未返回机器人信息，请确认已开启机器人能力并发布版本' };
+    }
+    return {
+      ok: true,
+      bot: { name: String(bot.app_name || bot.name || ''), openId: String(bot.open_id || '') },
+      code: 0,
+      message: '',
+    };
+  } catch (error) {
+    if (error instanceof FeishuApiError) {
+      return { ok: false, bot: null, code: error.feishuCode, message: error.message };
+    }
+    return { ok: false, bot: null, code: null, message: error instanceof Error ? error.message : '读取机器人信息失败' };
   }
+}
+
+export async function getBotInfo(params: { domain?: string; token: string }): Promise<FeishuBotInfo | null> {
+  const status = await getBotInfoStatus(params);
+  return status.ok ? status.bot : null;
 }
 
 export interface FeishuTestResult {
@@ -161,6 +231,9 @@ export interface FeishuTestResult {
   latencyMs: number;
   botName?: string;
   botOpenId?: string;
+  botReady?: boolean;
+  scopes?: string[];
+  missingScopes?: string[];
 }
 
 export async function testFeishuCredentials(params: {
@@ -171,13 +244,38 @@ export async function testFeishuCredentials(params: {
   const started = Date.now();
   try {
     const token = await getTenantAccessToken(params);
-    const bot = await getBotInfo({ domain: params.domain, token: token.token });
+    const botStatus = await getBotInfoStatus({ domain: params.domain, token: token.token });
+    const missingScopes = missingFeishuScopes(token.scope);
+    const base = {
+      latencyMs: Date.now() - started,
+      botReady: botStatus.ok,
+      ...(token.scope ? { scopes: token.scope } : {}),
+      missingScopes,
+    };
+    if (!botStatus.ok) {
+      return {
+        ok: false,
+        message: `飞书应用凭据有效，但机器人尚不可用：${botStatus.message}`,
+        ...base,
+      };
+    }
+    const bot = botStatus.bot;
+    const botLabel = bot?.name ? `机器人「${bot.name}」` : '机器人';
+    if (missingScopes.length) {
+      return {
+        ok: false,
+        message: `飞书凭据有效、${botLabel}已创建，但缺少应用身份权限：${missingScopes.join('、')}。请到飞书开发者后台「权限管理」申请开通，并创建版本发布后重新测试`,
+        ...base,
+        ...(bot?.name ? { botName: bot.name } : {}),
+        ...(bot?.openId ? { botOpenId: bot.openId } : {}),
+      };
+    }
     return {
       ok: true,
-      message: bot?.name
-        ? `飞书凭据有效，机器人「${bot.name}」已就绪`
-        : '飞书凭据有效（tenant_access_token 获取成功）',
-      latencyMs: Date.now() - started,
+      message: token.scope
+        ? `飞书凭据有效，${botLabel}已就绪，所需应用身份权限已开通`
+        : `飞书凭据有效，${botLabel}已就绪（旧版 token 接口未返回权限列表，建议确认权限已发布）`,
+      ...base,
       ...(bot?.name ? { botName: bot.name } : {}),
       ...(bot?.openId ? { botOpenId: bot.openId } : {}),
     };
