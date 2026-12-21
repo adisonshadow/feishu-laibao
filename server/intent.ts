@@ -2,7 +2,7 @@ import { createDeepSeekChat } from './deepseek';
 import { formatLocalDateTime, nowIso } from './time';
 import type { BotRuntimeConfig } from './store';
 
-export type IntentKind = 'create_tasks' | 'complete_task' | 'bitable_init' | 'query';
+export type IntentKind = 'create_tasks' | 'complete_task' | 'bitable_init' | 'bitable_optimize' | 'query';
 
 export interface PlannedTask {
   title: string;
@@ -23,11 +23,40 @@ export interface IntentPlan {
   error?: string;
 }
 
+/**
+ * 多维表格类请求（不需要走模型分类）：初始化 / 优化升级。
+ * 关键：用户说“优化多维表格/加字段/加看板”是在要求助手改表，绝不能建造成待办任务。
+ */
+export function classifyBitableAction(text: string): 'bitable_init' | 'bitable_optimize' | null {
+  const value = String(text || '');
+  if (!value) return null;
+  // 明确要创建/分配任务（例如“帮我建个任务：优化多维表格”）时不抢走，交给任务抽取。
+  if (/(创建|新建|建个|建一个|分配|安排|添加|记一下|记录|加个).{0,8}(任务|待办)|(任务|待办).{0,8}(分配|创建|新建)/.test(value)) return null;
+  const hasBitableNoun = /(多维表格|多维表|bitable|数据表)/i.test(value);
+  const hasViewNoun = /(看板|甘特图|视图|字段)/.test(value);
+  if (!hasBitableNoun && !hasViewNoun) return null;
+  const optimize = /(优化|升级|完善|丰富|改进|增强|美化|重构|改版|扩充|调整|加|新增|增补|太简陋|简陋|不够|不好用|难看|看板|甘特|筛选视图|仪表盘)/.test(value);
+  if (optimize && (hasBitableNoun || /(加|新增|增补|优化|升级|完善|丰富|改进|调整|做).{0,8}(看板|甘特图|视图|字段)/.test(value))) {
+    return 'bitable_optimize';
+  }
+  if (/(初始化|创建|新建|建表|搭建|建立|生成|搞|弄|整理|配置|设置)/.test(value)) return 'bitable_init';
+  return null;
+}
+
 /** 明确的“初始化/创建多维表格”请求（不需要走模型分类）。 */
 export function looksLikeBitableInit(text: string): boolean {
+  return classifyBitableAction(text) === 'bitable_init';
+}
+
+/** 看起来是在要求助手改系统/表格/页面本身，而不是给自己或别人安排项目待办。 */
+export function looksLikeAssistantWorkRequest(text: string): boolean {
   const value = String(text || '');
-  if (!/(多维表格|多维表|bitable)/i.test(value)) return false;
-  return /(初始化|创建|新建|建表|搭建|建立|生成|搞|弄|整理|配置|设置)/.test(value);
+  // 用户明确说“建个任务/分配任务”时，按任务请求处理。
+  if (/(创建|新建|建个|建一个|分配|安排|添加|记一下|记录|加个).{0,8}(任务|待办)/.test(value)) return false;
+  return (
+    /(帮我|请你?|给我|帮忙).{0,8}(优化|升级|完善|丰富|改进|增强|美化|重构|改版|修改|调整|修复|处理|弄|搞).{0,20}(多维表格|多维表|表格|看板|页面|后台|系统|机器人|提示词|模型|代码|网站|功能)/.test(value) ||
+    /(多维表格|多维表|表格|看板|视图|页面|后台|系统|机器人).{0,10}(简陋|不好用|难看|需要优化|优化一下|升级一下|完善一下)/.test(value)
+  );
 }
 
 function extractJsonObject(text: string): any | null {
@@ -79,7 +108,10 @@ export async function planIntent(params: {
   now?: Date;
 }): Promise<IntentPlan> {
   const text = String(params.text || '').trim();
-  if (looksLikeBitableInit(text)) return { intent: 'bitable_init', tasks: [] };
+  const bitableAction = classifyBitableAction(text);
+  if (bitableAction === 'bitable_init') return { intent: 'bitable_init', tasks: [] };
+  if (bitableAction === 'bitable_optimize') return { intent: 'bitable_optimize', tasks: [] };
+  const assistantWork = looksLikeAssistantWorkRequest(text);
   const now = params.now || new Date();
   const tz = params.config.timezone || 'Asia/Shanghai';
   const system = [
@@ -88,7 +120,10 @@ export async function planIntent(params: {
     `群项目：${params.groupName}。提问人：${params.senderName}。`,
     '',
     '判断规则：',
-    '1. intent=create_tasks：用户明确要求你分配/创建/新建/记录/安排任务，或给出一个具体待办（有要做什么，且通常有负责人和截止时间）。',
+    '1. intent=create_tasks：用户明确要求你分配/创建/新建/记录/安排任务，或给出一个具体的项目待办（有要做什么，且通常有负责人和截止时间）。',
+    '   - 只记录用户希望被跟踪的项目工作；**不要**把用户要求你“优化/升级/完善/初始化多维表格、加字段/视图/看板、改页面/改机器人/改提示词”这类请求建造成任务。',
+    '   - 例外：如果用户明确说“建个任务/创建待办/记一个任务/分配任务”，即使事项内容与多维表格/页面有关，也按 create_tasks 抽取（这是用户明确要跟踪的工作）。',
+    '   - 不要凭空编造截止时间或负责人：用户没说截止时间就填 null，没说负责人就默认提问人（仅限明确的待办）。',
     '2. intent=complete_task：用户要求把某个任务标记为完成/已完成/做完了（例如“完成任务 T-20261221-0001”“T-20261221-0001 已完成”“把来报初步开发那个任务标记完成”）。',
     '   - 有任务编号就填 taskNo；否则把标题关键词填到 taskQuery（去掉“任务/完成/标记”等指令词）；',
     '   - 如果用户只是询问某个任务是否完成，属于 query，不要标完成；',
@@ -125,6 +160,9 @@ export async function planIntent(params: {
     });
     const parsed = extractJsonObject(result.content);
     if (!parsed) return { intent: 'query', tasks: [], error: '意图 JSON 解析失败' };
+    if (assistantWork && parsed.intent === 'create_tasks') {
+      return { intent: 'query', tasks: [], error: '已拦截：这是对助手/系统本身的改进请求，不应创建任务' };
+    }
     if (parsed.intent === 'complete_task') {
       return {
         intent: 'complete_task',

@@ -144,6 +144,13 @@ function taskFieldSpecs(projectName: string): BitableFieldSpec[] {
     text('备注'),
     text('来源'),
     date('更新时间', 'yyyy/MM/dd HH:mm'),
+    single('任务类型', ['需求', '设计', '开发', '测试', '上线', '运营', '其他']),
+    text('里程碑'),
+    text('验收标准'),
+    date('实际完成日期'),
+    { field_name: '标签', type: 4, property: { options: ['重点', '阻塞', '跨团队', '待确认'].map((name) => ({ name })) } },
+    text('前置任务'),
+    text('风险/阻塞'),
   ];
 }
 
@@ -155,6 +162,55 @@ function projectFieldSpecs(): BitableFieldSpec[] {
     { field_name: '说明', type: 1 },
     { field_name: '创建时间', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
     { field_name: '关联群ID', type: 1 },
+    { field_name: '项目阶段', type: 3, property: { options: ['立项', '规划', '执行', '验收', '上线', '收尾'].map((name) => ({ name })) } },
+    { field_name: '健康度', type: 3, property: { options: ['正常', '关注', '风险'].map((name) => ({ name })) } },
+    { field_name: '项目目标', type: 1 },
+    { field_name: '开始日期', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
+    { field_name: '计划完成日期', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
+    { field_name: '项目进度(%)', type: 2, property: { formatter: '0' } },
+  ];
+}
+
+function milestoneFieldSpecs(projectName: string): BitableFieldSpec[] {
+  return [
+    { field_name: '里程碑名称', type: 1 },
+    { field_name: '所属项目', type: 3, property: { options: [{ name: projectName }] } },
+    { field_name: '负责人', type: 1 },
+    { field_name: '计划日期', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
+    { field_name: '实际日期', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
+    { field_name: '状态', type: 3, property: { options: ['未开始', '进行中', '已完成', '延期'].map((name) => ({ name })) } },
+    { field_name: '说明', type: 1 },
+    { field_name: '验收标准', type: 1 },
+    { field_name: '关联任务', type: 1 },
+    { field_name: '更新时间', type: 5, property: { date_formatter: 'yyyy/MM/dd HH:mm', auto_fill: false } },
+  ];
+}
+
+function riskFieldSpecs(projectName: string): BitableFieldSpec[] {
+  return [
+    { field_name: '标题', type: 1 },
+    { field_name: '所属项目', type: 3, property: { options: [{ name: projectName }] } },
+    { field_name: '类型', type: 3, property: { options: ['风险', '问题', '变更'].map((name) => ({ name })) } },
+    { field_name: '影响', type: 3, property: { options: ['高', '中', '低'].map((name) => ({ name })) } },
+    { field_name: '状态', type: 3, property: { options: ['待处理', '跟进中', '已解决', '已关闭'].map((name) => ({ name })) } },
+    { field_name: '负责人', type: 1 },
+    { field_name: '截止日期', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
+    { field_name: '应对措施', type: 1 },
+    { field_name: '关联任务', type: 1 },
+    { field_name: '更新时间', type: 5, property: { date_formatter: 'yyyy/MM/dd HH:mm', auto_fill: false } },
+  ];
+}
+
+function weeklyFieldSpecs(projectName: string): BitableFieldSpec[] {
+  return [
+    { field_name: '周报标题', type: 1 },
+    { field_name: '所属项目', type: 3, property: { options: [{ name: projectName }] } },
+    { field_name: '周起始', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
+    { field_name: '周结束', type: 5, property: { date_formatter: 'yyyy/MM/dd', auto_fill: false } },
+    { field_name: '内容', type: 1 },
+    { field_name: '状态', type: 3, property: { options: ['草稿', '已发送', '失败'].map((name) => ({ name })) } },
+    { field_name: '消息ID', type: 1 },
+    { field_name: '生成时间', type: 5, property: { date_formatter: 'yyyy/MM/dd HH:mm', auto_fill: false } },
   ];
 }
 
@@ -173,8 +229,15 @@ async function listTables(ctx: BitableContext, appToken: string): Promise<Array<
   return items;
 }
 
-async function listFields(ctx: BitableContext, appToken: string, tableId: string): Promise<Array<{ field_id: string; field_name: string; type: number }>> {
-  const items: Array<{ field_id: string; field_name: string; type: number }> = [];
+interface BitableFieldInfo {
+  field_id: string;
+  field_name: string;
+  type: number;
+  options: Array<{ id: string; name: string }>;
+}
+
+async function listFields(ctx: BitableContext, appToken: string, tableId: string): Promise<BitableFieldInfo[]> {
+  const items: BitableFieldInfo[] = [];
   let pageToken = '';
   for (let page = 0; page < 20; page += 1) {
     const qs = `page_size=100${pageToken ? `&page_token=${encodeURIComponent(pageToken)}` : ''}`;
@@ -185,7 +248,12 @@ async function listFields(ctx: BitableContext, appToken: string, tableId: string
     );
     for (const item of payload?.data?.items || []) {
       if (item?.field_id) {
-        items.push({ field_id: String(item.field_id), field_name: String(item.field_name || ''), type: Number(item.type) });
+        const options: Array<{ id: string; name: string }> = Array.isArray(item?.property?.options)
+          ? item.property.options
+              .filter((option: any) => option && option.id && option.name !== undefined)
+              .map((option: any) => ({ id: String(option.id), name: String(option.name) }))
+          : [];
+        items.push({ field_id: String(item.field_id), field_name: String(item.field_name || ''), type: Number(item.type), options });
       }
     }
     if (!payload?.data?.has_more || !payload?.data?.page_token) break;
@@ -278,6 +346,7 @@ function buildTaskRecordFields(input: {
   priority: string;
   startAt?: string | null;
   dueAt?: string | null;
+  completedAt?: string | null;
   progress?: number;
   description?: string;
   sourceType?: string;
@@ -298,6 +367,10 @@ function buildTaskRecordFields(input: {
   if (start) fields['计划开始'] = start;
   const due = dateMs(input.dueAt);
   if (due) fields['截止日期'] = due;
+  if (input.status === 'done') {
+    const completed = dateMs(input.completedAt);
+    fields['实际完成日期'] = completed || Date.now();
+  }
   return fields;
 }
 
@@ -460,6 +533,7 @@ async function initializeGroupBitableCore(params: {
         priority: String(row.priority || 'medium'),
         startAt: row.startAt || null,
         dueAt: row.dueAt || null,
+        completedAt: row.completedAt || null,
         progress: Number(row.progress || 0),
         description: String(row.description || row.sourceExcerpt || ''),
         sourceType: String(row.sourceType || 'chat'),
@@ -551,7 +625,7 @@ export async function syncTaskToBitable(params: {
   chatId: string;
   token: string;
   domain: string;
-  task: { id: string; taskNo: string; title: string; ownerName: string; status: string; priority: string; startAt?: string | null; dueAt?: string | null; progress?: number; description?: string; sourceType?: string; bitableRecordId?: string };
+  task: { id: string; taskNo: string; title: string; ownerName: string; status: string; priority: string; startAt?: string | null; dueAt?: string | null; completedAt?: string | null; progress?: number; description?: string; sourceType?: string; bitableRecordId?: string };
 }): Promise<TaskSyncResult> {
   const eadaf = getEadafClient();
   try {
@@ -571,6 +645,7 @@ export async function syncTaskToBitable(params: {
       priority: params.task.priority,
       startAt: params.task.startAt,
       dueAt: params.task.dueAt,
+      completedAt: params.task.completedAt,
       progress: params.task.progress,
       description: params.task.description,
       sourceType: params.task.sourceType,
@@ -600,6 +675,7 @@ export async function updateBitableTaskRecord(params: {
     priority: string;
     startAt?: string | null;
     dueAt?: string | null;
+    completedAt?: string | null;
     progress?: number;
     description?: string;
     sourceType?: string;
@@ -622,6 +698,7 @@ export async function updateBitableTaskRecord(params: {
       priority: params.task.priority,
       startAt: params.task.startAt,
       dueAt: params.task.dueAt,
+      completedAt: params.task.completedAt,
       progress: params.task.progress,
       description: params.task.description,
       sourceType: params.task.sourceType,
@@ -654,6 +731,283 @@ export async function deleteBitableTaskRecord(params: {
     if (error instanceof BitableError && error.code === 1254043) return { deleted: true, notFound: true };
     return { deleted: false, notFound: false, error: (error as Error).message.slice(0, 200) };
   }
+}
+
+interface BitableViewInfo {
+  view_id: string;
+  view_name: string;
+  view_type: string;
+}
+
+async function listViews(ctx: BitableContext, appToken: string, tableId: string): Promise<BitableViewInfo[]> {
+  const items: BitableViewInfo[] = [];
+  let pageToken = '';
+  for (let page = 0; page < 20; page += 1) {
+    const qs = `page_size=100${pageToken ? `&page_token=${encodeURIComponent(pageToken)}` : ''}`;
+    const payload = await bitableRequest<any>(ctx, 'GET', `/open-apis/bitable/v1/apps/${appToken}/tables/${tableId}/views?${qs}`);
+    for (const item of payload?.data?.items || []) {
+      if (item?.view_id) items.push({ view_id: String(item.view_id), view_name: String(item.view_name || ''), view_type: String(item.view_type || '') });
+    }
+    if (!payload?.data?.has_more || !payload?.data?.page_token) break;
+    pageToken = String(payload.data.page_token);
+  }
+  return items;
+}
+
+async function createView(ctx: BitableContext, appToken: string, tableId: string, viewName: string, viewType: string): Promise<string> {
+  const payload = await bitableRequest<any>(ctx, 'POST', `/open-apis/bitable/v1/apps/${appToken}/tables/${tableId}/views`, {
+    view_name: viewName,
+    view_type: viewType,
+  });
+  const viewId = payload?.data?.view?.view_id;
+  if (!viewId) throw new BitableError(`创建视图「${viewName}」未返回 view_id`);
+  return String(viewId);
+}
+
+async function patchViewFilter(
+  ctx: BitableContext,
+  appToken: string,
+  tableId: string,
+  viewId: string,
+  filterInfo: { conjunction: 'and' | 'or'; conditions: Array<{ field_id: string; field_type?: number; operator: string; value?: string }> },
+): Promise<void> {
+  await bitableRequest<any>(ctx, 'PATCH', `/open-apis/bitable/v1/apps/${appToken}/tables/${tableId}/views/${viewId}`, {
+    property: { filter_info: filterInfo },
+  });
+}
+
+export interface BitableOptimizeSummary {
+  url: string;
+  appToken: string;
+  projectName: string;
+  addedFields: string[];
+  addedTables: string[];
+  addedViews: string[];
+  populatedWeeklyBriefs: number;
+  warnings: string[];
+}
+
+/**
+ * 将基础二维表升级为「经典项目管理」模板（幂等）：
+ * - 项目/任务表补齐阶段、健康度、任务类型、里程碑、验收标准、实际完成日期、标签、前置任务、风险/阻塞等字段；
+ * - 新增 里程碑 / 风险与问题 / 周报 三张表；
+ * - 任务表新增 看板 / 甘特图 / 高优先级 / 未完成任务 视图；项目表新增 看板；
+ * - 回填当前项目阶段/健康度、已完成任务的实际完成日期、既有周报到「周报」表。
+ */
+export async function optimizeGroupBitable(params: {
+  groupRow: EadafRow;
+  chatId: string;
+  token: string;
+  domain: string;
+  ownerName?: string;
+}): Promise<BitableOptimizeSummary> {
+  const eadaf = getEadafClient();
+  let groupRow = params.groupRow;
+  const projectName = String(groupRow.projectName || groupRow.name || '项目');
+  const warnings: string[] = [];
+  const addedFields: string[] = [];
+  const addedTables: string[] = [];
+  const addedViews: string[] = [];
+  const ctx: BitableContext = { token: params.token, domain: params.domain, chatId: params.chatId };
+
+  if (!String(groupRow.bitableAppToken || '') || !String(groupRow.bitableTaskTableId || '')) {
+    await initializeGroupBitable(params);
+    groupRow = (await eadaf.findById('groupFindById', String(groupRow.id))) || groupRow;
+    warnings.push('基础表尚未初始化，已先完成基础初始化');
+  }
+  const appToken = String(groupRow.bitableAppToken || extractBitableAppToken(groupRow.bitableUrl) || '');
+  if (!appToken) throw new BitableError('多维表格尚未初始化，请先说“初始化多维表格”');
+  let tables = await listTables(ctx, appToken);
+  let taskTable = tables.find((table) => table.name === TASK_TABLE_NAME);
+  let projectTable = tables.find((table) => table.name === PROJECT_TABLE_NAME);
+  if (!taskTable || !projectTable) {
+    await initializeGroupBitable({ ...params, groupRow: { ...groupRow, bitableAppToken: appToken } });
+    groupRow = (await eadaf.findById('groupFindById', String(groupRow.id))) || groupRow;
+    tables = await listTables(ctx, appToken);
+    taskTable = tables.find((table) => table.name === TASK_TABLE_NAME);
+    projectTable = tables.find((table) => table.name === PROJECT_TABLE_NAME);
+  }
+  if (!taskTable || !projectTable) throw new BitableError('缺少「任务」或「项目」基础表，无法优化');
+
+  const taskBefore = new Set((await listFields(ctx, appToken, taskTable.table_id)).map((field) => field.field_name));
+  const projectBefore = new Set((await listFields(ctx, appToken, projectTable.table_id)).map((field) => field.field_name));
+  await addMissingFields(ctx, appToken, projectTable.table_id, projectFieldSpecs());
+  await addMissingFields(ctx, appToken, taskTable.table_id, taskFieldSpecs(projectName));
+  for (const spec of taskFieldSpecs(projectName)) if (!taskBefore.has(spec.field_name)) addedFields.push(`任务.${spec.field_name}`);
+  for (const spec of projectFieldSpecs()) if (!projectBefore.has(spec.field_name)) addedFields.push(`项目.${spec.field_name}`);
+
+  const extraTables: Array<{ name: string; view: string; fields: BitableFieldSpec[] }> = [
+    { name: '里程碑', view: '里程碑列表', fields: milestoneFieldSpecs(projectName) },
+    { name: '风险与问题', view: '风险与问题清单', fields: riskFieldSpecs(projectName) },
+    { name: '周报', view: '周报记录', fields: weeklyFieldSpecs(projectName) },
+  ];
+  let weeklyTableId = '';
+  for (const def of extraTables) {
+    let table = tables.find((item) => item.name === def.name);
+    if (!table) {
+      try {
+        const tableId = await createTable(ctx, appToken, def.name, def.fields, def.view);
+        table = { table_id: tableId, name: def.name };
+        tables.push(table);
+        addedTables.push(def.name);
+      } catch (error) {
+        warnings.push(`创建「${def.name}」表失败：${(error as Error).message.slice(0, 140)}`);
+        continue;
+      }
+    } else {
+      try {
+        const before = new Set((await listFields(ctx, appToken, table.table_id)).map((field) => field.field_name));
+        await addMissingFields(ctx, appToken, table.table_id, def.fields);
+        for (const field of def.fields) if (!before.has(field.field_name)) addedFields.push(`${def.name}.${field.field_name}`);
+      } catch (error) {
+        warnings.push(`补齐「${def.name}」字段失败：${(error as Error).message.slice(0, 140)}`);
+      }
+    }
+    if (def.name === '周报' && table) weeklyTableId = table.table_id;
+  }
+
+  // 视图：任务看板 / 甘特图 / 高优先级 / 未完成任务；项目看板。
+  const taskFields = await listFields(ctx, appToken, taskTable.table_id);
+  const fieldIdByName = new Map(taskFields.map((field) => [field.field_name, field.field_id]));
+  const ensureView = async (
+    tableId: string,
+    tableLabel: string,
+    viewName: string,
+    viewType: string,
+    filter?: { conjunction: 'and' | 'or'; conditions: Array<{ field_id: string; field_type?: number; operator: string; value?: string }> },
+  ): Promise<void> => {
+    try {
+      const views = await listViews(ctx, appToken!, tableId);
+      const existing = views.find((view) => view.view_name === viewName);
+      if (existing) return;
+      const viewId = await createView(ctx, appToken!, tableId, viewName, viewType);
+      addedViews.push(`${tableLabel}.${viewName}`);
+      if (filter) {
+        try {
+          await patchViewFilter(ctx, appToken!, tableId, viewId, filter);
+        } catch (error) {
+          warnings.push(`视图「${viewName}」筛选条件设置失败：${(error as Error).message.slice(0, 120)}`);
+        }
+      }
+    } catch (error) {
+      warnings.push(`创建视图「${viewName}」失败：${(error as Error).message.slice(0, 120)}`);
+    }
+  };
+  await ensureView(taskTable.table_id, '任务', '任务看板', 'kanban');
+  await ensureView(taskTable.table_id, '任务', '任务甘特图', 'gantt');
+  const priorityField = taskFields.find((field) => field.field_name === '优先级');
+  const statusField = taskFields.find((field) => field.field_name === '状态');
+  const optionId = (field: BitableFieldInfo | undefined, name: string): string => field?.options.find((option) => option.name === name)?.id || '';
+  const priorityId = priorityField?.field_id;
+  const statusId = statusField?.field_id;
+  if (priorityId) {
+    const urgentOption = optionId(priorityField, '紧急');
+    const highOption = optionId(priorityField, '高');
+    const conditions: Array<{ field_id: string; field_type?: number; operator: string; value?: string }> = [];
+    if (urgentOption) conditions.push({ field_id: priorityId, field_type: 3, operator: 'is', value: JSON.stringify([urgentOption]) });
+    if (highOption) conditions.push({ field_id: priorityId, field_type: 3, operator: 'is', value: JSON.stringify([highOption]) });
+    if (conditions.length) {
+    await ensureView(taskTable.table_id, '任务', '高优先级任务', 'grid', {
+        conjunction: 'or',
+        conditions,
+    });
+    }
+  }
+  if (statusId) {
+    const doneOption = optionId(statusField, '已完成');
+    const cancelledOption = optionId(statusField, '已取消');
+    const conditions: Array<{ field_id: string; field_type?: number; operator: string; value?: string }> = [];
+    if (doneOption) conditions.push({ field_id: statusId, field_type: 3, operator: 'isNot', value: JSON.stringify([doneOption]) });
+    if (cancelledOption) conditions.push({ field_id: statusId, field_type: 3, operator: 'isNot', value: JSON.stringify([cancelledOption]) });
+    if (conditions.length) {
+    await ensureView(taskTable.table_id, '任务', '未完成任务', 'grid', {
+        conjunction: 'and',
+        conditions,
+    });
+    }
+  }
+  await ensureView(projectTable.table_id, '项目', '项目看板', 'kanban');
+
+  // 数据回填（仅补空值，不覆盖用户已有编辑）。
+  try {
+    const projectRecords = await listRecords(ctx, appToken, projectTable.table_id);
+    const projectRecord = projectRecords.find((record) => textOfField(record.fields['项目名称']) === projectName);
+    if (projectRecord) {
+      const patch: Record<string, unknown> = {};
+      if (!textOfField(projectRecord.fields['项目阶段'])) patch['项目阶段'] = '执行';
+      if (!textOfField(projectRecord.fields['健康度'])) patch['健康度'] = '正常';
+      if (!textOfField(projectRecord.fields['项目目标']) && groupRow.description) patch['项目目标'] = String(groupRow.description).slice(0, 500);
+      if (Object.keys(patch).length) await updateRecord(ctx, appToken, projectTable.table_id, projectRecord.record_id, patch);
+    }
+  } catch (error) {
+    warnings.push(`回填项目信息失败：${(error as Error).message.slice(0, 120)}`);
+  }
+
+  try {
+    const [taskRows, taskRecords] = await Promise.all([
+      eadaf.findAll('taskFind', { groupId: String(groupRow.id || '') }),
+      listRecords(ctx, appToken, taskTable.table_id),
+    ]);
+    for (const record of taskRecords) {
+      const taskNo = textOfField(record.fields['任务编号']);
+      const row = taskRows.find((item) => String(item.taskNo || '') === taskNo);
+      if (!row) continue;
+      const patch: Record<string, unknown> = {};
+      if (!textOfField(record.fields['所属项目'])) patch['所属项目'] = projectName;
+      if (String(row.status || '') === 'done' && !record.fields['实际完成日期']) {
+        const completed = dateMs(row.completedAt ? String(row.completedAt) : null);
+        if (completed) patch['实际完成日期'] = completed;
+      }
+      if (Object.keys(patch).length) await updateRecord(ctx, appToken, taskTable.table_id, record.record_id, patch);
+    }
+  } catch (error) {
+    warnings.push(`回填任务信息失败：${(error as Error).message.slice(0, 120)}`);
+  }
+
+  // 把既有周报补进「周报」表，让模板一打开就有内容。
+  let populatedWeeklyBriefs = 0;
+  if (weeklyTableId) {
+    try {
+      const [briefRows, weeklyRecords] = await Promise.all([
+        eadaf.findAll('weeklyBriefFind', { groupId: String(groupRow.id || '') }),
+        listRecords(ctx, appToken, weeklyTableId),
+      ]);
+      const existingTitles = new Set(weeklyRecords.map((record) => textOfField(record.fields['周报标题'])));
+      for (const brief of briefRows) {
+        const title = String(brief.title || '');
+        if (!title || existingTitles.has(title)) continue;
+        const startMs = dateMs(brief.weekStart ? `${String(brief.weekStart)}T00:00:00+08:00` : null);
+        const endMs = dateMs(brief.weekEnd ? `${String(brief.weekEnd)}T00:00:00+08:00` : null);
+        const fields: Record<string, unknown> = {
+          周报标题: title,
+          所属项目: projectName,
+          内容: String(brief.content || '').slice(0, 50_000),
+          状态: String(brief.status) === 'sent' ? '已发送' : String(brief.status) === 'failed' ? '失败' : '草稿',
+          消息ID: String(brief.messageId || ''),
+          生成时间: dateMs(brief.generatedAt ? String(brief.generatedAt) : null) || Date.now(),
+        };
+        if (startMs) fields['周起始'] = startMs;
+        if (endMs) fields['周结束'] = endMs;
+        await createRecord(ctx, appToken, weeklyTableId, fields);
+        existingTitles.add(title);
+        populatedWeeklyBriefs += 1;
+      }
+    } catch (error) {
+      warnings.push(`回填周报表失败：${(error as Error).message.slice(0, 120)}`);
+    }
+  }
+
+  await eadaf.update('groupUpdate', String(groupRow.id || ''), { lastSyncedAt: nowIso() }).catch(() => undefined);
+  return {
+    url: String(groupRow.bitableUrl || ''),
+    appToken,
+    projectName,
+    addedFields,
+    addedTables,
+    addedViews,
+    populatedWeeklyBriefs,
+    warnings,
+  };
 }
 
 export const __test__ = { extractBitableAppToken, buildTaskRecordFields, textOfField, taskFieldSpecs, projectFieldSpecs };
