@@ -558,7 +558,7 @@ const briefA = await insert('FSPM/project/WeeklyBriefInsertOne', {
   sentAt: prevSaturday.add(8, 'second').toISOString(),
   errorMessage: '',
   triggeredBy: 'schedule',
-  modelUsed: 'deepseek-chat',
+      modelUsed: 'deepseek-flash',
 });
 ids.briefs.push(briefA.id);
 
@@ -578,7 +578,7 @@ const briefB = await insert('FSPM/project/WeeklyBriefInsertOne', {
   sentAt: prevSaturday.add(10, 'second').toISOString(),
   errorMessage: '',
   triggeredBy: 'schedule',
-  modelUsed: 'deepseek-chat',
+      modelUsed: 'deepseek-flash',
 });
 ids.briefs.push(briefB.id);
 

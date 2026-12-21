@@ -153,7 +153,7 @@ export function readEnv(): AppEnv {
     },
     defaults: {
       botName: str('DEFAULT_BOT_NAME', 'AI 项目经理'),
-      modelName: str('DEFAULT_MODEL_NAME', 'deepseek-chat'),
+    modelName: str('DEFAULT_MODEL_NAME', 'deepseek-flash'),
       modelBaseUrl: str('DEFAULT_MODEL_BASE_URL', 'https://api.deepseek.com'),
       deepseekApiKey: str('DEEPSEEK_API_KEY'),
     },

@@ -84,10 +84,8 @@ export const TASK_STATUS_OPTIONS: Array<{ value: TaskStatus; label: string }> = 
 ];
 
 export const MODEL_SUGGESTIONS = [
-  { value: 'deepseek-chat', label: 'deepseek-chat', hint: '推荐 · 通用任务抽取与问答' },
-  { value: 'deepseek-reasoner', label: 'deepseek-reasoner', hint: '深度推理 · 复杂计划分析' },
-  { value: 'deepseek-v4-pro', label: 'deepseek-v4-pro', hint: '更强推理 · 成本更高' },
   { value: 'deepseek-flash', label: 'deepseek-flash', hint: '快速 · 低延迟' },
+  { value: 'deepseek-v4-pro', label: 'deepseek-v4-pro', hint: '更强推理 · 成本更高' },
 ];
 
 export const CHAT_ID_PATTERN = /^oc_[A-Za-z0-9]{8,64}$/;

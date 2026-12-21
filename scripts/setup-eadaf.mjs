@@ -89,7 +89,7 @@ function ensureLocalSecrets() {
   // 本地无 EADAF SSO 调试入口（仅 127.0.0.1/localhost 生效）；生产公网请在部署环境设 ALLOW_DEV_LOGIN=0。
   if (!process.env.ALLOW_DEV_LOGIN) updates.ALLOW_DEV_LOGIN = '1';
   if (!process.env.DEFAULT_BOT_NAME) updates.DEFAULT_BOT_NAME = 'AI 项目经理';
-  if (!process.env.DEFAULT_MODEL_NAME) updates.DEFAULT_MODEL_NAME = 'deepseek-chat';
+  if (!process.env.DEFAULT_MODEL_NAME) updates.DEFAULT_MODEL_NAME = 'deepseek-flash';
   if (!process.env.DEFAULT_MODEL_BASE_URL) updates.DEFAULT_MODEL_BASE_URL = 'https://api.deepseek.com';
   if (!process.env.EADAF_API_BASE) throw new Error('缺少 EADAF_API_BASE（请写入 .env）');
   if (!process.env.EADAF_DEV_SECRET) throw new Error('缺少 EADAF_DEV_SECRET（开发期初始化需要）');

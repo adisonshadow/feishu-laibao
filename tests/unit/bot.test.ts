@@ -13,7 +13,7 @@ function config(overrides: Partial<BotRuntimeConfig> = {}): BotRuntimeConfig {
     timezone: 'Asia/Shanghai',
     model: {
       provider: 'deepseek',
-      model: 'deepseek-chat',
+  model: 'deepseek-flash',
       baseUrl: 'https://api.deepseek.com',
       apiKey: 'sk-test-secret-value-123456',
       temperature: 0.2,

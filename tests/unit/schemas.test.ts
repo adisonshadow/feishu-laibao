@@ -5,7 +5,7 @@ describe('配置与群组入参校验', () => {
   it('接受合法配置更新；密钥可留空/省略', () => {
     const parsed = configUpdateSchema.parse({
       botName: '小飞',
-      modelName: 'deepseek-chat',
+    modelName: 'deepseek-flash',
       modelBaseUrl: 'https://api.deepseek.com',
       modelTemperature: 0.3,
       modelMaxTokens: 2048,

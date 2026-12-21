@@ -126,7 +126,7 @@ function defaultConfigFields() {
     timezone: TIMEZONE,
     promptGuidance: '',
     modelProvider: 'deepseek',
-    modelName: ENV.defaults.modelName || 'deepseek-chat',
+    modelName: ENV.defaults.modelName || 'deepseek-flash',
     modelBaseUrl: ENV.defaults.modelBaseUrl || 'https://api.deepseek.com',
     modelApiKeyCipher: '',
     modelApiKeyMask: '',
@@ -204,7 +204,7 @@ export function mapConfigPublic(row: EadafRow): ConfigPublic {
   const hasVerificationToken = configHas(row, 'feishuHasVerificationToken', 'feishuVerificationTokenCipher');
   const hasEncryptKey = configHas(row, 'feishuHasEncryptKey', 'feishuEncryptKeyCipher');
   const temperature = toNum(row.modelTemperature, 0.2);
-  const modelName = trimmed(row.modelName) || ENV.defaults.modelName || 'deepseek-chat';
+  const modelName = trimmed(row.modelName) || ENV.defaults.modelName || 'deepseek-flash';
   const modelBaseUrl = trimmed(row.modelBaseUrl) || ENV.defaults.modelBaseUrl || 'https://api.deepseek.com';
   const feishuAppId = trimmed(row.feishuAppId);
   // 隐藏不属于当前配置的测试快照：凭据未填/已变更时，旧测试时间或失败信息会误导用户。
@@ -549,7 +549,7 @@ async function recordFeishuTest(row: EadafRow, result: TestResult): Promise<void
 
 export async function testModel(input: { model?: string; baseUrl?: string; apiKey?: string }, actorName: string, ip: string): Promise<TestResult> {
   const row = await ensureConfigRow();
-  const model = (input.model || trimmed(row.modelName) || ENV.defaults.modelName || 'deepseek-chat').trim();
+  const model = (input.model || trimmed(row.modelName) || ENV.defaults.modelName || 'deepseek-flash').trim();
   const baseUrl = (input.baseUrl || trimmed(row.modelBaseUrl) || ENV.defaults.modelBaseUrl || 'https://api.deepseek.com').trim();
   let apiKey = (input.apiKey || '').trim();
   if (!apiKey) {

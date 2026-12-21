@@ -1175,9 +1175,9 @@ export function ConfigPage() {
                   id="cfg-model-name"
                   label="模型名称"
                   required
-                  aside="可自定义输入"
+                  aside="可选 deepseek-flash / deepseek-v4-pro"
                   error={errors.modelName}
-                  hint="推荐使用 deepseek-chat；也可输入兼容 OpenAI 协议的自定义模型 ID。"
+                  hint="推荐 deepseek-flash（快速、低延迟）；深度任务可选 deepseek-v4-pro。下拉中只列当前可用的两款 DeepSeek 模型，也支持输入兼容 OpenAI 协议的自定义模型 ID。"
                 >
                   <AutoComplete
                     id="cfg-model-name"
@@ -1185,7 +1185,7 @@ export function ConfigPage() {
                     value={form.modelName}
                     onChange={(value) => setField('modelName', String(value ?? ''))}
                     options={MODEL_OPTIONS}
-                    placeholder="例如：deepseek-chat"
+                    placeholder="例如：deepseek-flash"
                     status={errors.modelName ? 'error' : undefined}
                     allowClear
                     style={{ width: '100%' }}

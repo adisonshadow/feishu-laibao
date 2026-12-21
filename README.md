@@ -4,7 +4,7 @@
 > 用**飞书多维表格**管理项目，用 **EADAF** 承载管理后台的数据与配置，用 **DeepSeek** 做问答、任务抽取与周报，用**本地归档**保证 30 天后的可恢复清理。
 
 - 产品代号：**FSPM**（同时是 EADAF 应用 code 与数据 Scope）
-- 当前阶段（**2026-12-21 21:20 更新，commit `35fc39b` 已部署**）：**阶段一**（文档 + EADAF 数据模型与数据 API + Web 管理后台）已交付；**阶段二已上线并实测**：① EADAF 单点登录（OAuth2 + PKCE）；② 长连接 + 群内 **@ 问答、@ 建任务、@ 初始化多维表格、@ 标记任务完成** + 历史对话；③ **进程内调度器**：到期/逾期提醒、每周简报、30 天归档（`server/scheduler.ts`，`SCHEDULER_ENABLED`）；④ 自动化页「**手动运行**」三项（`POST /api/admin/automation/run`）。**已实测**：T-0001 到期提醒 1 条（二扫 skipped=1）；手动周报 1 份 sent；临时 done 任务归档（批次/868B 文件/SHA/删除 Bitable 1 条/archived）后已清理；任务完成逻辑/Bitable 状态更新经临时任务验证。**仍未实现/未验证**：Bitable→EADAF 回写同步（planned）、修改负责人/截止/删除任务、确认审批流；周六 11:00 / 逾期跨越 / 03:00 的真实定时触发未验证（仅手动 + 启动 tick）；部署后真实群 @「完成任务」未实测。**真实 @ 问答/建任务/初始化多维表格/SSO 登录此前已由用户实测通过。**
+- 当前阶段（**2026-12-21 21:40 更新，commit `73e981b` 已部署**）：**阶段一**已交付；**阶段二已上线并实测**：EADAF SSO 登录；长连接 + **@ 问答、@ 建任务、@ 初始化多维表格、@ 优化多维表格、@ 标记任务完成** + 历史对话；**调度器**（到期/逾期提醒、每周简报、30 天归档，每 60s tick + 启动 4s 补做）+ **手动运行**。**最新（`73e981b`）**：修复“优化多维表格”被旧意图误判建任务（新增 `bitable_optimize`/`classifyBitableAction`/`looksLikeAssistantWorkRequest`，误建 `T-20261221-0002` 及记录/JobRun/审计已删）；**多维表格已升级**（任务 19 列/项目 12 列/新增里程碑·风险与问题·周报 3 表/5 新视图/回填 1 条周报；二次优化 0 变更；原用户 Base 未动，现 Base 仍为「美甲 · 来报项目管理」）；**T-0001 已由用户完成（done/retained，实际完成日期回填 Bitable）**；群内已补发纠错说明并存历史（历史保留误判+更正）。**仍未实现/未验证**：Bitable→EADAF 回写同步、修改负责人/截止、删除任务、确认审批流；真实群重新“优化多维表格”经长连接往返待验证（本轮 planIntent+optimize 直测）；飞书仪表盘/条件格式/甘特分组等更深定制未做；真实定时触发、真实群 @ 完成任务、完成越权校验未验证；完整 E2E 未重跑。单测 **34/34**（7 文件，新增 intent 4 项）、typecheck 0、build+部署成功。
 - 访问地址：本地 `http://127.0.0.1:6099`（`PORT=6099`）；**测试机公网 `https://laibao.jiayuanzhizao.com/`**（已上线，2026-12-21；HTTPS，Nginx 反代 `127.0.0.1:6099`；Docker 容器 `laibao-web` 运行 `dist/server/index.mjs`）
 - 仓库/目录名沿用 `feishu-laibao`；产品主品牌已更名为「**来报**」（全称「来报 · 飞书 AI 虚拟项目经理」）；EADAF 应用 code 仍为 `FSPM`。
 - 共同基线：[`docs/00-设计简报.md`](docs/00-设计简报.md)
@@ -21,10 +21,11 @@
 | EADAF 应用 `FSPM`（显示名「来报」）：10 实体 / **191 字段** / 43 个单 operation 数据 API（37 业务读写 + 6 个预留 `deleteOne`） | ✅ 已初始化；新增 `AppConfig.lastSavedAt`、`Group.lastModifiedAt`、`Task.lastModifiedAt`；6 个删除服务仅技术预留/QA 清理，后台不暴露 |
 | BFF（Express 5 + TypeScript）：**EADAF SSO 登录/会话/CSRF**、配置加密与只写不读、模型/飞书测试、群组、任务/存档、历史对话、总览、自动化、审计、健康检查；**阶段二：长连接、@ 问答/@ 建任务/@ 初始化多维表格/@ 完成任务、调度器、手动运行** | ✅ 已实现；阶段一 QA + 阶段二用户实测/临时任务实测/本地 Playwright（见下） |
 | Web 管理后台（React 19 + Vite 8 + Ant Design 6）：**EADAF SSO 登录页**、总览、群组、详情、任务、历史存档、历史对话、**自动化（调度器已启用 + 手动运行下拉）**、配置中心 | ✅ 阶段一旧登录版公网 QA 171/171、45/45（历史）；SSO 登录页完成（用户实测登录）；历史对话含真实记录；**自动化页本地 Playwright 验证**：调度器启用 Notice、不再显示旧“定时调度尚未启用”、手动菜单 3 项、点击提醒返回“发送 0 条提醒”（幂等）；**完整 E2E 仍未重跑** |
-| 单元测试 | ✅ **6 文件 30 项**通过（`pnpm test`；`auth.test.ts` 已改为 **SSO helpers**，计数不变；含 `bot.test.ts` 7 项） |
+| 单元测试 | ✅ **7 文件 34 项**通过（`pnpm test`；`auth.test.ts` 已改 **SSO helpers**；`bot.test.ts` 7 项；新增 `tests/unit/intent.test.ts` 4 项回归） |
 | 后台接口冒烟 | ✅ 阶段一历史结果 50/50（旧本地登录版）；脚本已改为 **本地 dev-login**，**本轮未重跑** |
 | 群组生命周期测试 | ✅ 阶段一历史结果 11/11（旧本地登录版）；脚本已改为 **本地 dev-login**，**本轮未重跑** |
 | **调度器：提醒 / 周报 / 归档（21:20，`35fc39b`）** | ✅ 已部署并实测：`server/scheduler.ts` 每 60s tick + 启动 4s 补做；`SCHEDULER_ENABLED` 默认 true（本机 `.env` false、线上 true）；日志「阶段二调度器已启动」+ startup tick（remindersSent 0/weeklySent 0/archiveBatches 0）+ 长连接已连接。**到期提醒**：T-0001 lead 发送 1 条，二扫 `skipped=1`（`expiry_reminder:{taskId}:{stage}` + Task.reminderStage/lastRemindedAt + Message/JobRun）。**每周简报**：手动触发 2026-12-21~12-27 周报 **1 份 sent**（含 T-0001；DeepSeek 失败模板兜底；`weekly:{chatId}:{weekStart}` + JobRun；已 sent 不重发）。**30 天归档**：临时 done 任务（completedAt 31 天前）→ 批次 1、JSONL 868B、recordSha256/文件 SHA-256 校验、原子 rename、Bitable 删除 1 条、Task archived；测试任务/批次/文件/JobRun/审计已清理，当前任务仅 T-0001 |
+| **多维表格优化 + 意图误判修复（21:40，`73e981b`）** | ✅ 已部署并实测：用户 21:32 说「帮我优化 项目管理的多维表格，现在有点简陋」被旧意图误判为建任务（虚构截止/负责人）→ 误建 **`T-20261221-0002`**；已修复（`classifyBitableAction`/`looksLikeAssistantWorkRequest`/prompt 防编造/`IntentKind=bitable_optimize`/`runBitableOptimizeAction`；新增 `intent.test.ts` 4 项 → 34/34）。误建任务、Bitable 记录、提醒 JobRun、相关审计已删；**原用户 Base 未动**；当前 Base 仍为「美甲 · 来报项目管理」，已升级：任务 **19 列**（+任务类型/里程碑/验收标准/实际完成日期/标签/前置任务/风险/阻塞）、项目 **12 列**（+项目阶段/健康度/项目目标/开始/计划完成/项目进度）、新增 **里程碑(10)/风险与问题(10)/周报(8)** 3 表、**5 新视图**（任务看板/任务甘特图/高优先级任务/未完成任务/项目看板）+原全部任务/项目列表、回填项目阶段=执行/健康度=正常/T-0001 实际完成日期/1 条周报；首次 `addedFields 13/addedTables 3/addedViews 3/populatedWeeklyBriefs 1/warnings 2`（筛选 API 坑已修+手动 patch 2 视图），二跑 0 变更；**真实群重发“优化多维表格”待验证；仪表盘/条件格式/甘特分组等更深视觉定制未做** |
 | **手动运行（自动化页 + API）** | ✅ `POST /api/admin/automation/run jobType=reminders / weekly_brief / archive`（admin+CSRF；`force=true`、`triggeredBy=manual`；共用幂等键；写 `automation.run` 审计）；Automation 页右上「手动运行」下拉 3 项（立即执行到期提醒扫描 / 立即生成并发送本周周报 / 立即执行 30 天归档扫描）+ toast + reload；本地 Playwright 验证；**无到期任务归档 0**；**真实定时触发（周六 11:00 / 逾期跨越 / 03:00）未验证** |
 | **群内完成任务** | ✅ `IntentKind=complete_task`：`完成任务 T-20261221-0001` / `T-… 已完成` / `把来报初步开发那个任务标记完成`（`taskQuery`）；`完成了吗？` 仍为 query。`completeChatTask` 按编号或标题归一化匹配（多候选要求编号）→ status=done/completedAt/progress=100/archiveStatus=retained/lastModifiedAt + `task.complete` 审计 → `updateBitableTaskRecord` 更新 Bitable 状态/进度/更新时间 → 回复确认 + 30 天保留期说明。**临时任务实测** completeChatTask→Bitable synced true→归档，随后清理；**真实群 @ 未实测**；未做负责人/管理员权限校验（任何群成员可标记完成，属当前缺口） |
 | **EADAF 单点登录（2026-12-21 21:00）** | ✅ 已上线并用户实测：`server/sso.ts`（OAuth2 授权码 + PKCE S256）；`GET /auth/login` → EADAF 授权 → `GET /auth/callback` → BFF `fspm_session`；`POST /api/auth/logout` 返回 EADAF 单点登出 URL；`/api/auth/login` 本地密码登录已删除（404）；`ADMIN_PASSWORD` 已移除；FSPM 应用 `sso_enabled=true`，回调 `https://laibao.jiayuanzhizao.com/auth/callback`；`pnpm setup:sso`；本地回环 `ALLOW_DEV_LOGIN=1` 可用 `/auth/dev-login` |
@@ -34,13 +35,13 @@
 | QA 浏览器 E2E / 响应式 / 官方 E2E | 阶段一历史结果：`e2e-main` **171/171**、`e2e-responsive` **45/45**（旧本地登录版；见 docs/10）。**官方 E2E 已适配 SSO**：首条验证「登录守卫 → 点击 EADAF 登录 → 跳转 EADAF 授权页」（可公网运行），第二条仅本地 `ALLOW_DEV_LOGIN=1` 的 dev-login 走查；**本轮未重跑完整 E2E**；用户已实测 SSO 登录 |
 | 缺陷 / 时间戳修复 | ✅ **无 P0 / 无 P1 / 无未关闭 P2**；P2 全部修复并 QA 公网复测（ghost 按钮、登出提示、413、日期、非 UUID、CSV 注入、`pnpm test:e2e`）；**时间戳 P2-08 已修复并经 QA 公网复测通过**（配置“上次保存”两次刷新；临时群“最近更新”刷新/列表排第一；e2e-main 171/171 新增 8 项断言）；**P3 建议保留**（图标可访问名、Temperature 失焦自动夹取无显式提示） |
 | 敏感信息扫描 | ✅ QA 阶段一全仓扫描通过；`pnpm scan:secrets` 通过（docs-writer 本轮复扫，文件数以实际输出为准，2026-12-21） |
-| 类型检查 / 构建 | ✅ 最新：`pnpm test` **30/30**（6 文件；未新增单测文件）、`pnpm typecheck` **0 error**、`pnpm build` **成功**（commit `35fc39b` 已部署；bundle 内嵌 SDK）；**未重跑完整 E2E**；本地 Playwright 验证自动化页；docs-writer 复跑单测/typecheck |
+| 类型检查 / 构建 | ✅ 最新：`pnpm test` **34/34**（**7 文件**）、`pnpm typecheck` **0 error**、`pnpm build` **成功**（commit `73e981b` 已部署；bundle 内嵌 SDK）；**未重跑完整 E2E**；本地 Playwright 验证自动化页；docs-writer 复跑单测/typecheck |
 | 测试机部署（laibao） | ✅ 已上线：`https://laibao.jiayuanzhizao.com/` 可访问、`/healthz` 200；容器 `laibao-web`（`node:22-alpine`、`127.0.0.1:6099:6099`、卷 `/opt/laibao/app:/app`）；Nginx、CSP/HSTS 已验证；**commit `35fc39b` 已部署**；公网日志确认「阶段二调度器已启动」+ startup tick（remindersSent 0/weeklySent 0/archiveBatches 0）+「飞书长连接已连接」；测试机 `FEISHU_WS_ENABLED=true`、`SCHEDULER_ENABLED=true` |
 | **飞书长连接 + @ 问答（已上线并实测）** | ✅ `@larksuiteoapi/node-sdk` **1.78.0**、`server/bot.ts`；自动建连 + 60s 对账；`im.message.receive_v1` → 过滤 → 3 秒内返回/后台串行队列 → 记录入站 → 意图识别 → 问答或动作 → @ 提问人发送 → 记录出站；AI/发送失败兜底与审计（`bot.reply`/`bot.reply_failed`）；`message_id` 去重；未接入/暂停/归档群礼貌回复。公网长连接 **connected**（botName=来报）；**用户已在线实测 @ 回复/动作通过（2026-12-21）**；权限/事件/发版此前缺口已补齐 |
 | **历史对话记录（已上线）** | ✅ `/conversations`（工作台 → 历史对话；标题“历史对话记录”）：会话列表 + 气泡时间线（全部/@来报/来报回复 + 搜索 + 分页）+ 长连接状态 + 统计 + 空态引导；合成数据公网实测 1440/390 无溢出、0 console error（截图 48/49，合成数据清理前）；**用户实测后已含真实 @ 对话/任务/多维表格初始化与补发确认消息记录** |
-| **当前数据状态** | ⏳ 17:50 清理演示/合成数据；21:00 用户实测后已有真实数据；**21:20 最新**：任务仅 **`T-20261221-0001`**（归档测试临时任务及批次/文件/JobRun/审计已清理）；真实对话含 @ 建任务/初始化多维表格/补发确认消息；**周报 1 份 sent（2026-12-21~12-27，含 T-0001）**；**到期提醒 T-0001 lead 已发 1 条**；新 Base/群绑定保留；当前非空态。截图 48/49 仍为清理前合成；自动化页新截图在本地 `.state/p4-automation-1440.png`（未入 docs/assets）。 |
-| 真实飞书凭据 / 权限 / 事件 / 多维表格 / 妙记 | ✅ 已实测：SSO 登录、@ 问答、@ 建任务、@ 初始化多维表格；**提醒/周报已真实发群**（T-0001 lead 1 条；周报 1 份）；Bitable 删除 1 条（归档临时任务）；`bitable:app` 用于建表/同步/更新状态；**部署后真实群 @「完成任务」未实测**；Bitable 回写同步、妙记/会议纪要未实现 |
-| 阶段二其余（未含） | 🧭 修改负责人/截止时间、删除任务、管理员确认/审批流、多维表格回写/轮询同步、bot-added 自动登记、读全群讨论/历史消息、会议纪要：**已设计、未实现**（见 05、08）。**提醒/周报/归档调度、手动运行、@ 完成已上线**（真实定时触发/越权校验未验证） |
+| **当前数据状态** | **21:40 最新**：任务仅 **`T-20261221-0001`，已由用户完成（done/retained；实际完成日期已回填 Bitable）**；误建 `T-20261221-0002` 及 Bitable 记录、到期提醒 JobRun、相关审计已删除；**原用户 Base 未动，当前 Base 仍为「美甲 · 来报项目管理」（SX7…）且已升级**（5 表、19/12/10/10/8 字段、5+2 视图；项目 1/任务 1/周报 1）；周报 1 份 sent（2026-12-21~12-27，含 T-0001）；T-0001 lead 提醒记录保留；历史保留误判消息+更正（纠错消息 `om_x100b7da68b765ca0dda093e9c48c786`）；归档测试临时数据已清理（`data/archives` 空）；截图 48/49 仍为清理前合成；自动化页新截图 `.state/p4-automation-1440.png`。 |
+| 真实飞书凭据 / 权限 / 事件 / 多维表格 / 妙记 | ✅ 已实测：SSO 登录、@ 问答、@ 建任务、@ 初始化多维表格；**T-0001 已被用户完成并回填 Bitable**；**多维表格实跑优化升级**（5 表/19·12·10·10·8 字段/5+2 视图/1 条周报）；提醒/周报真实发群；Bitable 删除 1 条（归档临时任务）；`bitable:app` 用于建表/同步/更新/优化；**真实群重发“优化多维表格”/真实群 @「完成任务」未实测**；Bitable 回写同步、妙记/会议纪要未实现；**飞书仪表盘/条件格式/甘特分组未做** |
+| 阶段二其余（未含） | 🧭 修改负责人/截止时间、删除任务、管理员确认/审批流、Bitable→EADAF 回写/轮询同步、bot-added 自动登记、读全群讨论/历史消息、会议纪要：**已设计、未实现**（见 05、08）。**提醒/周报/归档调度、手动运行、@ 完成、@ 优化多维表格已上线**（真实定时触发/真实群重发优化/越权校验未验证） |
 | 演示数据清理 | ✅ `pnpm demo:clean` 已执行（lead，2026-12-21 17:50），随后清空 QA/测试审计；阶段二合成对话数据亦已清；**截图与 QA 报告均为清理前演示/合成数据状态**。**注意：21:00 用户实测已产生真实任务/对话/Bitable 数据**，当前不是空态 |
 | QA 完整报告 | ✅ 已落盘 [`docs/10-QA验收报告.md`](docs/10-QA验收报告.md)（约 420 行；**阶段一旧本地登录版**快照：171 项 E2E、23 项单测、无 P0/P1/未关闭 P2；**不含 SSO 登录与 @ 动作**）；`docs/assets/screenshots/` 14 张：前 12 张为阶段一 QA 最终版，**48/49 为历史对话页合成数据**（清理前）；均注明清理前演示/合成状态 |
 | 上线前安全待办 | ⏳ `EADAF_DEV_SECRET` 仍在本机 `.env`（供阶段二开发；运行时 BFF 不使用）——**上线前在 EADAF 禁用并移除**；DeepSeek Key 仅本机 `.env` 与 EADAF 密文，若代码曾外发建议轮换 |
@@ -58,7 +59,8 @@
 - **群内 @ 来报 问答（已上线并实测）**：长连接接收 `im.message.receive_v1`；仅处理群聊中用户 @ 来报 的消息；3 秒内返回/后台串行；基于**本群任务事实 + 最近 8 条对话**生成 1–4 句回复；@ 提问人发回群；`message_id` 去重；未接入/暂停/归档群礼貌回复；AI 失败兜底；写 `bot.reply`/`bot.reply_failed` 审计。提示词告知当前支持：查任务、建任务、**标记完成**、初始化多维表格；不能修改负责人/截止、删除任务、手动触发调度或回写 Bitable。
 - **@ 建任务（已上线并实测）**：`@来报 帮我建个任务/分配个任务…明天下午前完成…` → `server/intent.ts` 意图识别 + DeepSeek 抽取（1–3 个任务）→ `createChatTask` 创建 EADAF Task（`T-YYYYMMDD-XXXX`，负责人默认提问人、截止/优先级/来源）→ 若已初始化则 `syncTaskToBitable` 写入任务表 → 群内回复任务号/负责人/截止/优先级与同步结果。**无管理员确认流程**；未匹配负责人时负责人 Open ID 留空、保留姓名。
 - **@ 初始化多维表格（已上线并实测）**：`@来报 初始化多维表格` → `server/bitable.ts` 在已绑定 Base 上建/补齐「项目」「任务」两表（经典项目管理；项目表支持多项目，任务表所属项目单选、每任务一条记录，字段含任务编号/负责人/状态/优先级/计划开始/截止/进度/备注/来源/更新时间）；把群加为 `edit` 协作者；同步已有 EADAF 任务（按任务编号去重）；若原 Base 无应用编辑权限，则自动新建应用自有 Base「`{项目} · 来报项目管理`」并更新群绑定，**原表不动**。
-- **群内 @ 完成任务（已上线；临时任务实测，真实群 @ 未实测）**：`完成任务 T-…` / `T-… 已完成` / `把 XX 那个任务标记完成` → `planIntent` 识别 `complete_task` → `completeChatTask` 按编号或标题归一化匹配（多候选要求编号；已完成为幂等提示）→ EADAF `status=done/completedAt/progress=100/archiveStatus=retained/lastModifiedAt` + `task.complete` 审计 → `updateBitableTaskRecord` 更新 Bitable 状态/进度/更新时间 → 回复确认 + 保留期说明。**当前未校验操作者是否负责人/管理员**；真实群 @ 未实测。
+- **群内 @ 完成任务（已上线；T-0001 已由用户完成）**：`完成任务 T-…` / `T-… 已完成` / `把 XX 那个任务标记完成` → `complete_task` → `completeChatTask` 按编号或标题归一化匹配（多候选要求编号；已完成为幂等提示）→ EADAF `status=done/completedAt/progress=100/archiveStatus=retained/lastModifiedAt` + `task.complete` 审计 → `updateBitableTaskRecord` 更新 Bitable 状态/进度/更新时间/实际完成日期 → 回复确认 + 保留期说明。**T-0001 已由用户完成（done/retained），实际完成日期已回填 Bitable**；**当前未校验操作者是否负责人/管理员**；真实群 @ 完成动作是否经长连接往返未专项确认。
+- **@ 优化多维表格（已上线并实跑，`73e981b`）**：`帮我优化/升级 项目管理的多维表格，现在有点简陋` / `加字段/加视图/加看板` → `classifyBitableAction` 规则识别 `bitable_optimize`（明确“建个任务/待办”不被抢走）→ `runBitableOptimizeAction` → `optimizeGroupBitable`（幂等）：任务表 19 列（+任务类型/里程碑/验收标准/实际完成日期/标签/前置任务/风险/阻塞）、项目表 12 列（+项目阶段/健康度/项目目标/开始日期/计划完成日期/项目进度）、新增里程碑(10)/风险与问题(10)/周报(8) 3 表、新增任务看板/任务甘特图/高优先级任务/未完成任务/项目看板 5 视图；回填项目阶段=执行、健康度=正常、T-0001 实际完成日期、1 条既有周报；**`looksLikeAssistantWorkRequest` + prompt 防编造**修复旧意图误判。**首次 `addedFields 13/addedTables 3/addedViews 3/populatedWeeklyBriefs 1/warnings 2`（筛选 API 坑已修+手动 patch 2 视图）；二跑 0 变更**；**真实群重发“优化多维表格”待验证**；仪表盘/条件格式/甘特分组等更深视觉定制未做；Bitable 回写仍不支持。
 - **EADAF 单点登录**：`GET /auth/login` → EADAF 授权页（OAuth2 授权码 + PKCE S256、state/nonce）→ `GET /auth/callback` 换票/读取用户资料 → 建立 `fspm_session` 会话；`POST /api/auth/logout` 清本地会话并返回 EADAF 单点登出 URL；`/api/auth/login` 已删除；本地回环可用 `ALLOW_DEV_LOGIN=1` 的 `/auth/dev-login`（生产公网 404）；不使用/不保存用户密码。
 - **调度器（`server/scheduler.ts`；`SCHEDULER_ENABLED` 默认 true；本机 `.env` false、线上 true）**：`startScheduler()` 启动后 4s 补做一次（startup tick），之后每 60s tick；单实例防重入（`ticking`）。① 到期提醒：active 群、`todo/in_progress/blocked` 且 dueAt 的任务，`now>=due` → overdue（若阶段非 overdue）、`now>=due-leadHours` → lead（若阶段 none）；每任务每阶段一次（Task.reminderStage + `expiry_reminder:{taskId}:{stage}`）；@负责人发群 + `Message`/`Conversation` + JobRun + `lastRemindedAt`。② 周报：周六 11:00 后至周结束（周日补做），active 群逐群；DeepSeek 生成，失败/空输出用确定性模板（`modelUsed=template`）；`weekly:{chatId}:{weekStart}` + `weekly_brief:{groupId}:{weekStart}`；发群、写历史、`Group.lastBriefAt`、JobRun；已 sent 跳过；失败 attempt≤3。③ 归档：done 且 `completedAt+retentionDays` 到期 → 本地 JSONL（recordSha256 + fsync/重读 SHA-256 校验 + 原子 rename）→ 删 Bitable（1254043 视成功）→ Task archived/archive_failed + archiveBatchId/archivedAt/archiveFilePath/archiveSha256 → ArchiveBatch completed/manifestJson/deletedCount/deleteFailedCount + JobRun；无到期任务不产生记录。
 - **历史对话记录（阶段二首版，已上线）**：`/conversations` 查看每群对话（Conversation 每群一条 + Message 入站/出站）；会话列表/项目群/搜索/分页；气泡时间线（@来报 左、来报回复 右）、方向（全部/@来报/来报回复）+ 关键词筛选 + 分页；飞书长连接状态条（已连接/已连接·待补权限/重连/失败/未启用）；统计卡；空态引导；只读、无新增写 API。
@@ -67,9 +69,9 @@
 
 **阶段二首版（已上线，2026-12-21 20:00–20:15）**：飞书官方 SDK 长连接 + 群内 @ 来报 回复 + 历史对话记录（详见 02/05/06/08）。
 
-**阶段二已上线补充（2026-12-21 21:20，`35fc39b`）**：EADAF SSO 登录；@ 建任务；@ 初始化多维表格；**@ 标记任务完成**；**调度器（到期/逾期提醒、每周简报、30 天归档）**；**自动化页手动运行**（`POST /api/admin/automation/run`，3 项操作）。
+**阶段二已上线补充（2026-12-21 21:40，`73e981b`）**：EADAF SSO 登录；@ 建任务；@ 初始化多维表格；**@ 优化多维表格**（升级 5 表/19·12·10·10·8 字段/5+2 视图，原 Base 未动）；**@ 标记任务完成**（T-0001 已 done/retained，实际完成日期回填 Bitable）；**调度器（到期/逾期提醒、每周简报、30 天归档）**；**自动化页手动运行**（`POST /api/admin/automation/run`，3 项操作）。**事故修复**：“优化多维表格”曾被旧意图误判建任务（误建 T-0002 已删、原 Base 未动、群内纠错说明已存历史），已加规则/prompt/`bitable_optimize`/回归测试 4 项（34/34）。
 
-**仍规划未实现**：修改负责人/截止时间、删除任务、管理员确认/审批流、多维表格回写/轮询同步、机器人入群自动登记、读全群讨论/历史消息、会议纪要转写兜底。**未验证**：真实定时触发（周六 11:00/逾期跨越/03:00）、部署后真实群 @「完成任务」、无到期任务手动归档、完成操作的负责人/管理员越权校验。详见 [`docs/05-AI虚拟项目经理运行机制.md`](docs/05-AI虚拟项目经理运行机制.md)。
+**仍规划未实现**：修改负责人/截止时间、删除任务、管理员确认/审批流、Bitable→EADAF 回写/轮询同步、机器人入群自动登记、读全群讨论/历史消息、会议纪要转写兜底。**未验证**：真实定时触发（周六 11:00/逾期跨越/03:00）、真实群重发“优化多维表格”/真实群 @「完成任务」、无到期任务手动归档、完成操作的负责人/管理员越权校验；仪表盘/条件格式/甘特分组等更深视觉定制未做。详见 [`docs/05-AI虚拟项目经理运行机制.md`](docs/05-AI虚拟项目经理运行机制.md)。
 
 ## 界面预览
 
@@ -94,7 +96,7 @@
 - **运行时**：Node.js 24 LTS（当前验证 `v24.20.0`）、pnpm（当前 `12.14.0`）、TypeScript、tsx
 - **后端**：Express 5、zod、cookie-parser、compression、dayjs；EADAF 数据 API（应用 Token）；DeepSeek REST；飞书 REST + **`@larksuiteoapi/node-sdk` 1.78.0 长连接（`WSClient`，`server/bot.ts`）**
 - **前端**：React 19、Vite 8、Ant Design 6、React Router 7、@ant-design/icons
-- **测试**：Vitest（单元 **30 项 / 6 文件**；`auth.test.ts` 已改 SSO helpers；含 `tests/unit/bot.test.ts` 7 项）、Playwright（E2E：`tests/e2e/admin.spec.ts` + `playwright.config.ts`；**SSO 版**：首条登录守卫→EADAF 授权跳转，第二条仅本地 `ALLOW_DEV_LOGIN=1` 的 dev-login 走查；本轮未重跑完整 E2E）、自研冒烟/生命周期（已改本地 dev-login，本轮未重跑）、敏感扫描脚本；用户实测 SSO 登录、@ 问答、@ 建任务、@ 初始化多维表格（见 08）
+- **测试**：Vitest（单元 **34 项 / 7 文件**；`auth.test.ts` 已改 SSO helpers；含 `tests/unit/bot.test.ts` 7 项）、Playwright（E2E：`tests/e2e/admin.spec.ts` + `playwright.config.ts`；**SSO 版**：首条登录守卫→EADAF 授权跳转，第二条仅本地 `ALLOW_DEV_LOGIN=1` 的 dev-login 走查；本轮未重跑完整 E2E）、自研冒烟/生命周期（已改本地 dev-login，本轮未重跑）、敏感扫描脚本；用户实测 SSO 登录、@ 问答、@ 建任务、@ 初始化多维表格（见 08）
 - **构建/部署**：Vite（前端）+ esbuild（`scripts/build-server.mjs` → 单文件服务端 bundle `dist/server/index.mjs`，阶段二首版约 8.3 MB、内嵌飞书 SDK + `__dirname` ESM shim）；测试机 Docker 容器 `laibao-web` + Nginx HTTPS 反代
 - **数据**：EADAF（10 实体 / 191 字段 / 43 数据 API，物化到 `bizdata_mat`）；本地 `data/archives/`（归档 JSONL+manifest）；`data/` 与 `.state/`、`logs/` 均已 gitignore
 
@@ -132,7 +134,7 @@ pnpm build            # = build:web（dist/web）+ build:server（dist/server/in
 - **长连接单实例**：`FEISHU_WS_ENABLED` 默认 `true`；**测试机保持 true（已实测 connected）**；**本机 `.env` 设为 `false`**，避免与线上抢事件。
 - **调度器单实例**：`SCHEDULER_ENABLED` 默认 `true`（线上 true）；**本机 `.env` 设 `false`**（避免与线上重复提醒/周报/归档）；`pnpm dev` 本地不启用。启动后日志「阶段二调度器已启动…」；启动 4s 后补做一次 tick，之后每 60s；手动运行可在自动化页右上「手动运行」或 `POST /api/admin/automation/run`。
 - 演示/验收数据：`pnpm demo:seed`（2 群/13 任务/1 归档批次/2 周报/5 运行记录/4 审计 + 演示归档文件）；历史演示/合成数据已清理；**当前有用户实测数据（任务 T-0001、周报 1 份、提醒 1 条等）**；如需复现演示，用后执行 `pnpm demo:clean`。
-- 校验命令：`pnpm test`（**30 项单测 / 6 文件**，含 bot 7 项；最新通过）、`pnpm typecheck`（最新 0 error）、`pnpm scan:secrets`、`pnpm build`；`pnpm smoke` 与 `pnpm qa:group` 已改本地 `dev-login`（需本机 `ALLOW_DEV_LOGIN=1`，**本轮未重跑**）；`pnpm test:e2e` 已改 SSO 首条登录入口 + 本地 dev-login 第二条（**本轮未重跑完整 E2E**；阶段一旧结果 2/2 见 `docs/10`）。
+- 校验命令：`pnpm test`（**34 项单测 / 7 文件**，含 bot 7 项；最新通过）、`pnpm typecheck`（最新 0 error）、`pnpm scan:secrets`、`pnpm build`；`pnpm smoke` 与 `pnpm qa:group` 已改本地 `dev-login`（需本机 `ALLOW_DEV_LOGIN=1`，**本轮未重跑**）；`pnpm test:e2e` 已改 SSO 首条登录入口 + 本地 dev-login 第二条（**本轮未重跑完整 E2E**；阶段一旧结果 2/2 见 `docs/10`）。
 - 更完整的初始化、环境变量、备份恢复、轮换、排障与上线检查见 [`docs/07-部署运维与配置手册.md`](docs/07-部署运维与配置手册.md)。
 - 飞书应用创建/权限/事件（默认长连接）/群接入/多维表格/会议兜底见 [`docs/04-飞书应用接入指南.md`](docs/04-飞书应用接入指南.md)。
 
@@ -152,7 +154,7 @@ pnpm build            # = build:web（dist/web）+ build:server（dist/server/in
 | [`docs/05-AI虚拟项目经理运行机制.md`](docs/05-AI虚拟项目经理运行机制.md) | 阶段二首版 @ 回复实现（提示词/上下文/兜底/审计）；完整设计的意图路由、JSON 契约、工具白名单、任务抽取与确认、提醒、周报、归档、幂等/降级、Prompt 注入、隐私、指标 |
 | [`docs/06-Web管理后台设计.md`](docs/06-Web管理后台设计.md) | 信息架构、页面布局/交互/空态/错误态、**历史对话记录页**、设计语言、配置校验、后台 API 契约（含对话 2 个只读接口）、登录安全、响应式/可访问性、实现范围 |
 | [`docs/07-部署运维与配置手册.md`](docs/07-部署运维与配置手册.md) | 环境要求、环境变量表（含 `FEISHU_WS_ENABLED`）、初始化脚本、开发/生产启停（PS5 的 `start.cmd`）、首次登录、配置逐项、飞书权限/事件前置、**长连接运维与单实例**、健康检查、日志、归档备份、密钥轮换、故障排查、上线检查 |
-| [`docs/08-测试与验收清单.md`](docs/08-测试与验收清单.md) | 阶段一最终验收记录（E2E 171/171、边界 172/172 等）+ **阶段二首版记录**（单测 30/30、长连接/对话存储/历史对话页：部分通过，真实 @ 已由用户实测通过（2026-12-21））；验收清单、安全/故障降级、上线检查、测试机部署 |
+| [`docs/08-测试与验收清单.md`](docs/08-测试与验收清单.md) | 阶段一最终验收记录（E2E 171/171、边界 172/172 等）+ **阶段二首版记录**（单测 34/34、长连接/对话存储/历史对话页：部分通过，真实 @ 已由用户实测通过（2026-12-21））；验收清单、安全/故障降级、上线检查、测试机部署 |
 | [`docs/09-决策记录.md`](docs/09-决策记录.md) | 补充 ADR、遗留风险登记、待拍板事项、变更记录 |
 | [`docs/10-QA验收报告.md`](docs/10-QA验收报告.md) | 独立 QA **阶段一**最终验收报告（约 420 行；171 项 E2E / 23 项单测，为阶段二首版之前快照）：最终结论、公网实测、逐页结果、P2 复测（含时间戳 P2-08）、P3 建议、证据索引；不含阶段二首版 |
 | [`docs/research/feishu-openapi.md`](docs/research/feishu-openapi.md) | 飞书开放平台接入能力调研（2026-12-21；接口/scope/限制/官方链接/置信度/风险） |
@@ -188,7 +190,7 @@ feishu-laibao/
 │  ├─ test-group-lifecycle.mjs  群组生命周期 11 项 QA（`pnpm qa:group`，自动清理）
 │  ├─ scan-secrets.mjs          敏感信息扫描（`pnpm scan:secrets`）
 │  ├─ start.ps1 / stop.ps1 / status.ps1   PS 5.1 启停/状态（读取 .env 的 PORT，默认 6099）
-├─ tests/unit/                  Vitest 单元测试（6 文件 30 项；`auth.test.ts` 已改 SSO helpers；`bot.test.ts` 7 项）
+├─ tests/unit/                  Vitest 单元测试（7 文件 34 项；`auth.test.ts` 已改 SSO helpers；`bot.test.ts` 7 项；`intent.test.ts` 4 项回归）
 ├─ tests/e2e/admin.spec.ts      官方 Playwright E2E（默认 6099；`E2E_BASE_URL` 可覆盖）
 ├─ playwright.config.ts         E2E 配置（真实 Chrome；本地复用/自动拉起 BFF）
 ├─ start.cmd / stop.cmd / status.cmd   根目录 Windows 包装脚本
@@ -213,9 +215,9 @@ feishu-laibao/
 8. **管理员识别**：后台 `adminOpenIds` 为权威；飞书 `chat.owner_id` 自动入库/兜底；`user_manager_id_list` 仅候选（需实测）；均缺失时群内 @群主询问并请其指定，管理员后台补配后生效。
 9. **密钥安全**：密钥只写不读、仅掩码；`CONFIG_ENCRYPTION_KEY` 只在 `.env`，丢失/更换会导致已存凭据不可解；`EADAF_DEV_SECRET` 仍留在本机 `.env`（供阶段二继续开发；运行时 BFF 不使用），**上线前在 EADAF 禁用并移除**；DeepSeek Key 仅本机 `.env` 与 EADAF 密文，若代码曾外发建议轮换；`.env`/`.env.*` 除外模板均已 gitignore；**不要读取/复制 `.env` 到任何文档/聊天/截图**。
 10. **演示数据**：`pnpm demo:seed` 仅用于验收/截图；**已清理（lead，2026-12-21 17:50；当时为交付空态；21:00 用户实测后已有真实数据）**：删除 27 条演示/演示审计与本地演示归档、`.state/demo-ids.json` 已删，随后清空 QA/测试审计；EADAF config=1、其余 0；本机与测试机 `data/archives` 为空；空态走查通过。**截图/QA 报告是清理前演示数据状态**；如重新 seed，交付/上线前须再 `pnpm demo:clean`。
-11. **验收口径**：阶段一（旧本地登录版）已通过独立 QA 公网最终验收（无 P0/P1/未关闭 P2；E2E 171/171、45/45、官方 2/2、边界 172/172、单测 23/23）；`setup:eadaf` 多次幂等（10/191/43）。**阶段二（2026-12-21）**：20:00 长连接 + @ 问答 + 历史对话；21:00 EADAF SSO 登录、@ 建任务、@ 初始化多维表格（用户实测）；**21:20（`35fc39b`）调度器（提醒/周报/归档）+ 手动运行 + @ 完成任务上线**：T-0001 提醒 1 条（二扫 skipped=1）、手动周报 1 份 sent、临时 done 任务归档 1 批（868B/SHA/删 Bitable 1 条/archived，随后清理）、临时任务验证完成任务→Bitable synced true→归档；当前任务仅 T-0001。`pnpm test` **30/30**、`pnpm typecheck` **0**、`pnpm build` **成功**；**未重跑完整 E2E**；本地 Playwright 验证自动化页（active Notice/手动菜单/幂等提醒）；部署日志确认调度器启动+startup tick+长连接。**未验证**：真实周六 11:00/逾期跨越/03:00 自动触发、真实群 @ 完成任务、无到期任务归档 0、完成操作越权校验。QA 报告 [docs/10-QA验收报告.md](docs/10-QA验收报告.md) 为**阶段一旧登录版快照**，不含阶段二。
+11. **验收口径**：阶段一（旧本地登录版）已通过独立 QA 公网最终验收（无 P0/P1/未关闭 P2；E2E 171/171、45/45、官方 2/2、边界 172/172、单测 23/23）；`setup:eadaf` 多次幂等（10/191/43）。**阶段二（2026-12-21）**：20:00 长连接 + @ 问答 + 历史对话；21:00 EADAF SSO 登录、@ 建任务、@ 初始化多维表格（用户实测）；**21:20（`35fc39b`）调度器（提醒/周报/归档）+ 手动运行 + @ 完成任务上线**：T-0001 提醒 1 条（二扫 skipped=1）、手动周报 1 份 sent、临时 done 任务归档 1 批（868B/SHA/删 Bitable 1 条/archived，随后清理）、临时任务验证完成任务→Bitable synced true→归档；当前任务仅 T-0001。`pnpm test` **34/34**、`pnpm typecheck` **0**、`pnpm build` **成功**；**未重跑完整 E2E**；本地 Playwright 验证自动化页（active Notice/手动菜单/幂等提醒）；部署日志确认调度器启动+startup tick+长连接。**未验证**：真实周六 11:00/逾期跨越/03:00 自动触发、真实群 @ 完成任务、无到期任务归档 0、完成操作越权校验。QA 报告 [docs/10-QA验收报告.md](docs/10-QA验收报告.md) 为**阶段一旧登录版快照**，不含阶段二。
 12. **阶段二已上线范围（2026-12-21）**：① 长连接（官方 SDK，`im.message.receive_v1`）；② 群内 @ 问答（本群任务事实 + 最近对话）；③ **@ 建任务**（DeepSeek 抽取 → EADAF Task `T-YYYYMMDD-XXXX`；默认负责人=提问人；已初始化则同步 Bitable；回复任务号/负责人/截止/优先级）；④ **@ 初始化多维表格**（优先绑定 Base：「项目」「任务」两表、群协作者、同步已有任务；无权限则新建应用自有 Base 并更新绑定、原表不动）；⑤ 对话存储 + `/conversations` 历史对话页 + 只读 API；⑥ 长连接状态/缺权限提示、未接入/暂停/归档群礼貌回复、AI 失败兜底、`bot.reply`/`bot.reply_failed`、`task.create` 审计。**未做**：任务状态更新/完成/删除、管理员确认、提醒、周报、多维表格回写同步、归档执行器、bot 入群/退群自动登记、读全群/历史消息、会议纪要、Webhook、`JobRun`、多实例。
-13. **任务完成（已上线）**：`@来报 完成任务 T-…` 等 → `planIntent` 的 `complete_task`（taskNo/taskQuery）→ `completeChatTask` 归一化匹配（多候选要求编号；done 幂等；cancelled 拒绝）→ status=done、completedAt、progress=100、archiveStatus=retained、lastModifiedAt + `task.complete` 审计 → `updateBitableTaskRecord`（状态/进度/更新时间）→ 回复 + 30 天保留期说明。**当前不校验操作者是否负责人/管理员**（缺口）；修改/删除任务、审批流未实现；真实群 @ 未实测。
+13. **任务完成（已上线）**：`@来报 完成任务 T-…` 等 → `planIntent` 的 `complete_task`（taskNo/taskQuery）→ `completeChatTask` 归一化匹配（多候选要求编号；done 幂等；cancelled 拒绝）→ status=done、completedAt、progress=100、archiveStatus=retained、lastModifiedAt + `task.complete` 审计 → `updateBitableTaskRecord`（状态/进度/更新时间/实际完成日期）→ 回复 + 30 天保留期说明。**T-0001 已由用户完成（done/retained），实际完成日期已回填 Bitable**；**当前不校验操作者是否负责人/管理员**（缺口）；修改/删除任务、审批流未实现。
 14. **EADAF SSO 登录**：OAuth2 授权码 + PKCE（S256）；`GET /auth/login` → `{EADAF_FRONTEND}/oauth/authorize` → `GET /auth/callback`（换票/`auth/check` 资料）→ BFF `fspm_session`（12h 内存 Session）；`POST /api/auth/logout` 返回 EADAF 单点登出 URL（dev 会话直接回 `/login?logged_out=1`）；首次登录须先在 EADAF 改初始密码；可选 `SSO_ALLOWED_ROLE_CODES` 白名单。**本地密码登录 `/api/auth/login` 已删除（404）；`ADMIN_PASSWORD` 已移除**。本地回环 `ALLOW_DEV_LOGIN=1` 可用 `/auth/dev-login` 或 `POST /api/auth/dev-login`；**生产公网 404**。FSPM 已配置 `sso_enabled=true`；`pnpm setup:sso`。详见 02、06、07。
 
 ## 常见入口
@@ -227,14 +229,14 @@ feishu-laibao/
 
 ## 已知限制（当前阶段）
 
-- **已上线并实测**：EADAF SSO；长连接 + @ 问答/@ 建任务/@ 初始化多维表格/@ 完成任务 + 历史对话；**调度器：到期/逾期提醒、每周简报、30 天归档 + 手动运行**。**仍未实现**：修改负责人/截止时间、删除任务、管理员确认/审批流、**多维表格回写/轮询同步（`bitable_sync` 仍 planned）**、bot 入群自动登记、读全群/历史消息、会议纪要、Webhook。**未验证**：真实周六 11:00/逾期跨越/03:00 自动触发；真实群 @ 完成任务；无到期任务归档；完成操作越权校验。
-- **真实 @ 与 SSO 已由用户在线验证（2026-12-21）**：SSO 登录、@ 问答、@ 建任务（`T-20261221-0001`）、@ 初始化多维表格均实测；**21:20 后**提醒已真实发群（T-0001 lead）、周报手动发送 1 份；**部署后真实群 @ 完成任务未实测**；`pnpm test` 30/30、typecheck 0、build 成功；**未重跑完整 E2E**。
+- **已上线并实测**：EADAF SSO；长连接 + @ 问答/@ 建任务/@ 初始化多维表格/@ 优化多维表格/@ 完成任务 + 历史对话；**调度器：到期/逾期提醒、每周简报、30 天归档 + 手动运行**；**多维表格已升级（5 表/19·12·10·10·8 字段/5+2 视图）**；T-0001 已 done/retained。**仍未实现**：修改负责人/截止时间、删除任务、管理员确认/审批流、**Bitable→EADAF 回写/轮询同步（`bitable_sync` 仍 planned）**、bot 入群自动登记、读全群/历史消息、会议纪要、Webhook；仪表盘/条件格式/甘特分组等更深定制未做。**未验证**：真实群重发“优化多维表格”经长连接；真实周六 11:00/逾期跨越/03:00 自动触发；真实群 @ 完成；无到期任务归档；完成操作越权校验；完整 E2E。
+- **真实 @ 与 SSO 已由用户在线验证（2026-12-21）**：SSO 登录、@ 问答、@ 建任务（`T-20261221-0001`）、@ 初始化多维表格均实测；**T-0001 已由用户完成（done/retained，实际完成日期回填 Bitable）**；**21:40 多维表格实跑优化升级**（原 Base 未动）；提醒/周报真实发群；**“优化多维表格”误判事故已修复**（T-0002 已删、纠错消息存历史）；`pnpm test` **34/34**（7 文件）、typecheck 0、build 成功；**未重跑完整 E2E**；真实群重发“优化多维表格”/真实群 @ 完成未验证。
 - 单实例、单进程：Session/调度在内存；**长连接与调度器都只允许单实例**——本机 `.env` 设 `FEISHU_WS_ENABLED=false`、`SCHEDULER_ENABLED=false`，测试机保持 true；重启后需重新登录；调度器启动 4s 补做一次、之后 60s tick；`JobRun` 现已用于提醒/周报/归档/任务完成；多实例/分布式锁未实现。
 - 登录由 **EADAF SSO** 完成：不再有本地管理员密码/`ADMIN_PASSWORD`、无独立账号管理；无网页改密（首次登录须在 EADAF 改初始密码）；无细粒度 RBAC（登录后统一 `admin` 角色，可选 `SSO_ALLOWED_ROLE_CODES` 角色白名单）；`auth.login`/`auth.logout` 写审计；本地 dev-login 仅回环且生产公网 404。
 - **@ 建任务无管理员确认流程**：直接由提问人请求 + 服务端校验创建（负责人默认提问人；未匹配成员时 ownerOpenId 留空保留姓名）；**现支持 @ 标记完成（`status=done` 后进入 30 天保留期；Bitable 状态/进度同步）**；**不能修改负责人/截止、删除任务、确认审批**；**完成任务未校验操作者是否负责人/管理员**（任何群成员可标记，当前缺口）；原 Base 无编辑权限时自动新建应用自有 Base，原表不动。
 - 后台任务只读、无任务编辑/删除；无公开注册/多租户/移动端原生 App。
 - EADAF 数据 API 仅等值过滤、`limit≤100`：后台列表由 BFF 全量拉取后内存筛选/分页；数据量大时需优化。
-- 当前飞书：凭据已配置、测试消息成功、长连接 connected；真实 @ 问答/建任务/初始化多维表格已验；提醒/周报已真实发群（T-0001 lead 1 条、周报 1 份）；**部署后真实群 @ 完成任务未验**；历史对话已含真实 @/动作/提醒/周报/确认消息；**截图 48/49 仍为清理前合成**；**当前 EADAF 非空**（任务仅 T-0001、周报 1 份、提醒/周报记录、Base 绑定）；归档临时测试数据已清理；**真实定时触发/越权校验/完整 E2E 未验证**；未覆盖项见 08 §3.2/§9；P3 保留；`EADAF_DEV_SECRET` 仍在本机 `.env`，**上线前禁用并移除**；QA 报告为阶段一旧登录版快照。
+- 当前飞书/数据：凭据已配置、测试消息成功、长连接 connected；真实 @ 问答/建任务/初始化多维表格已验；**T-0001 已由用户完成（done/retained；当前任务仅 T-0001；误建 T-0002 已删）**；**Base 已升级**（5 表/19·12·10·10·8 字段/5+2 视图；原 Base 未动）；提醒/周报已真实发群；历史保留误判+纠错消息；**截图 48/49 仍为清理前合成**；**真实群重发“优化多维表格”/真实群 @ 完成/真实定时触发/越权校验/完整 E2E 未验证**；仪表盘/条件格式/甘特分组未做；`EADAF_DEV_SECRET` 仍在本机 `.env`，**上线前禁用并移除**；QA 报告为阶段一旧登录版快照。
 - 更多风险与关闭条件见 [`docs/09-决策记录.md`](docs/09-决策记录.md) §2。
 
 ---
