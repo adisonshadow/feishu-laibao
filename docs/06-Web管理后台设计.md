@@ -1,6 +1,6 @@
 # 06 · Web 管理后台设计
 
-> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.7（第四轮：任务分享/打开表格 + 归档直接删表格 + 显示名/侧栏，2026-12-22 14:52，`ee71a18`）** · 编写日期：2026-12-22
+> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.8（群消息任务表直链 + 历史对话链接；2026-12-22 15:08，`679fdce`）** · 编写日期：2026-12-22
 > 事实来源（**2026-12-22 14:52 核对 `ee71a18`**；`web/src/utils/user.ts`、TasksPage/TaskDrawer/ArchivesPage/ArchiveDrawer 已更新）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Conversations/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/sso.ts`、`server/bitable.ts`、`server/intent.ts`、`server/store.ts`、`shared/types.ts` 为准。
 > 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案为「**来报**」。**阶段一公网 QA（旧本地登录版）**：e2e-main 171/171、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172。**最新（2026-12-21 21:00）**：登录页改为 **EADAF 单点登录**（无密码表单；`/auth/login` 跳 EADAF 授权）；**用户已实测 SSO 登录**；`/conversations` 已含真实 @ 对话；历史对话页合成数据 1440/390 实测通过；**官方 E2E 已改 SSO 版但本轮未重跑**；SSO 登录页/真实历史对话页截图尚未重拍（48/49 为清理前合成数据）；`docs/10` 为阶段一旧登录版快照。详见 08、09 与 [10-QA验收报告.md](./10-QA验收报告.md)。
 
@@ -252,7 +252,8 @@
    - 筛选无匹配：“没有找到匹配的会话”+ 清除搜索与群组筛选/刷新；当前项目群无会话的说明。
    - 会话无消息/筛选无消息：“这个会话还没有消息 / 没有符合条件的消息”；右侧未选会话提示“选择会话后即可查看群内 @来报 的提问、来报的回复与完整时间线”。
    - 错误态：首屏“历史对话加载失败”+重试；消息“消息加载失败”/`CONVERSATION_NOT_FOUND` →“会话不存在或已被删除”+刷新会话列表；列表刷新失败显示 Notice“会话列表刷新失败，当前展示上一次加载的数据”；骨架（`正在加载历史对话/消息`，`role=status`）；空态引导不遮挡已加载的旧数据。
-6. **数据来源与语义**：左列表 = `GET /api/admin/conversations`；右消息 = `GET /api/admin/conversations/:id/messages`；**每群一条 Conversation**（`threadKey=chat:{chatId}`、`type=group_chat`、`title={项目名} · 群内对话`、`status=active`）；`Message` 入站/出站见 03/05。**当前已含真实 @ 对话/提醒/周报/补发确认消息**；**历史保留“优化多维表格”误判消息 + 群内纠错说明**（`om_x100b7da68b765ca0dda093e9c48c786`）；当前任务仅 T-0001（已由用户完成 done/retained）；截图 48/49 为清理前合成数据；真实数据下未重测 390 响应式。
+6. **历史消息链接自动识别（`679fdce`）**：`.conv-bubble` 内 `http(s)` URL 自动渲染为 `<a target=_blank class="conv-bubble__link">`（出站蓝底用浅色链接）；本地 Playwright 验证旧「纠错消息」里的 Base 链接可点击（2 个链接）。**群内回复带任务表直链**：建任务成功「已同步到多维表格任务表：\n<直链>」、完成同步成功「…任务表直达：<直链>」、初始化/优化在 Base 链接后加「任务表直达：<直链>」（`buildBitableTaskTableUrl`，当前 `?table=tblkyvF19tkO2lVv`）；真实群 @ 新格式消息/飞书客户端点击待验证。
+7. **数据来源与语义**：左列表 = `GET /api/admin/conversations`；右消息 = `GET /api/admin/conversations/:id/messages`；**每群一条 Conversation**（`threadKey=chat:{chatId}`、`type=group_chat`、`title={项目名} · 群内对话`、`status=active`）；`Message` 入站/出站见 03/05。**当前已含真实 @ 对话/提醒/周报/补发确认消息**；**历史保留“优化多维表格”误判消息 + 群内纠错说明**（`om_x100b7da68b765ca0dda093e9c48c786`）；当前任务仅 T-0001（已由用户完成 done/retained）；截图 48/49 为清理前合成数据；真实数据下未重测 390 响应式。
 7. **响应式/可访问性**：1440 两栏（列表 + 时间线）；1280 保持可读；390 移动端单栏——会话列表与时间线互斥切换（可选会话后进入时间线、顶部“返回会话列表”）；无页面级横向溢出；`aria-label`（搜索会话/消息、按项目群筛选、分页、会话列表、dialog 等）、`role=status`/`aria-live`；时间线/按钮键盘可达；气泡与状态不只靠颜色（文字+图标）。**合成数据实测：1440 与 390 无横向溢出、0 console error；未做真实 @ 数据验收。**
 
 **API 契约（新增，2026-12-21；只读）**
@@ -434,3 +435,5 @@
 - [x] **EADAF SSO 登录（21:00）**：按 `server/sso.ts`、`LoginPage.tsx`、`auth.tsx` 核对：无密码/用户名输入、「使用 EADAF 账号登录」→ `/auth/login`、错误码/已退出提示、登出 `logoutUrl` 跳转、本地 dev-login 仅回环；**用户已实测 SSO 登录**；E2E/smoke/qa:group 已改但未重跑；真实登出/无权限角色/首次改密未实测；docs/10 为旧登录版快照。
 
 - [x] **第四轮 UI/语义（2026-12-22，`ee71a18`）**：侧栏 `.side-status` 整块删除（JSX/CSS/aria；HEALTH_LABEL 不再用于 sidebar；topbar 保留「系统运行正常+日期+Asia/Shanghai」）；`userDisplayName` 改直接显示 EADAF 姓名（admin 姓名即 admin→admin、fang/name=方→方、dev→平台管理员；仅空回退管理员；**撤销“超级管理员”角色回退**）；TasksPage 任务分享 URL `/tasks?task=<id>`（保留筛选参数、刷新/直达自动开 Drawer、列表找不到用 getTaskDetail、关闭 replace 移除 task）+ hero「复制任务链接」；PageHeader「打开多维表格」在「刷新」前（当前群/首个有 Base 的群→SX7…）；**归档新语义**：ArchivesPage/ArchiveDrawer/TaskDrawer/Automation/Config/GroupDetail/Dashboard/Login 卖点 03 全改“EADAF 长期保留，到期直接删 Bitable”，删除本地备份/SHA/下载/文件字段；CSV 18 列去本地备份文件/归档SHA256；`data/archives` 不再使用；旧 download/localBackup/file* 仅兼容保留（已废弃）。**验证**：本地 Playwright（无 side-status、打开多维表格/刷新顺序、task URL/reload/关闭、归档页 copy、ArchiveDrawer 无本地备份/SHA/下载）；公网 bundle 校验（has 打开多维表格/复制任务链接/到期直接删除；无 先备份本地并校验/本地已归档/side-status__label）；截图 `.state/p9-task-drawer-1440.png`、`.state/p9-archives-1440.png`、`.state/p9-archive-drawer-1440.png`；typecheck 0、单测 34/34；**未重跑完整 E2E；真实 30 天到期自动删除/删除失败重试未验证**；docs/10 未改。
+
+- [x] **群消息任务表直链/历史链接（2026-12-22，`679fdce`）**：`buildBitableTaskTableUrl`（保留 Base、去旧 query/hash、仅 `?table=<taskTableId>`；当前 `tblkyvF19tkO2lVv`）→ 建任务成功/完成同步成功/初始化/优化四类群回复附独立成行直链；历史对话 `.conv-bubble` 内 http(s) 自动链接化（`.conv-bubble__link`，出站浅色）；新增 bitable-url 2 项 → 单测 36/36（8 文件）；typecheck 0、build+部署；本地 Playwright 验证旧纠错消息 Base 链接可点（2 个）；**真实群 @ 新格式消息/飞书客户端链接点击待用户验证**；docs/10 未改。
