@@ -10,7 +10,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import { useAuth, AuthSplash } from '@/auth';
-import { BrandMark, BrandWordmark } from '@/components/BrandMark';
+import { BrandMark } from '@/components/BrandMark';
 import { sanitizeRedirect } from '@/utils/misc';
 import { formatTodayLine } from '@/utils/time';
 
@@ -95,10 +95,6 @@ export function LoginPage() {
             <circle cx="364" cy="122" r="3" fill="#FFFFFF" fillOpacity="0.6" />
             <circle cx="180" cy="426" r="3" fill="#FFFFFF" fillOpacity="0.5" />
           </svg>
-        </div>
-
-        <div className="login-brand__top">
-          <BrandWordmark size={44} inverse subtitle="飞书 AI 虚拟项目经理 · FSPM" />
         </div>
 
         <div className="login-brand__content">

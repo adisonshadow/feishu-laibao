@@ -877,7 +877,6 @@
   height: 100%;
   animation: orbitSpin 140s linear infinite;
 }
-.login-brand__top,
 .login-brand__content,
 .login-brand__foot {
   position: relative;
