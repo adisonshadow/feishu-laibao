@@ -1,7 +1,7 @@
 # 06 · Web 管理后台设计
 
-> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.6（侧栏/登录 UI 精简 + 显示名；登录左上品牌字标移除，2026-12-22 14:45，`b307c78` / `573e7eb`）** · 编写日期：2026-12-22
-> 事实来源（**2026-12-22 14:40 核对 `b307c78`**；`web/src/utils/user.ts` 新增；`573e7eb` 登录左上品牌字标移除）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Conversations/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/sso.ts`、`server/bitable.ts`、`server/intent.ts`、`server/store.ts`、`shared/types.ts` 为准。
+> 产品：**来报 · 飞书 AI 虚拟项目经理**（代号 FSPM） · 文档版本：**v1.7（第四轮：任务分享/打开表格 + 归档直接删表格 + 显示名/侧栏，2026-12-22 14:52，`ee71a18`）** · 编写日期：2026-12-22
+> 事实来源（**2026-12-22 14:52 核对 `ee71a18`**；`web/src/utils/user.ts`、TasksPage/TaskDrawer/ArchivesPage/ArchiveDrawer 已更新）：`web/src/App.tsx`、`web/src/components/AppShell.tsx`、`web/src/auth.tsx`、`web/src/api.ts`、`web/src/theme.ts`、`web/src/pages/*`（Login/Dashboard/Groups/GroupDetail/Tasks/Archives/Conversations/Automation/Config/NotFound）、`web/src/components/*`；接口与校验以 `server/app.ts`、`server/sso.ts`、`server/bitable.ts`、`server/intent.ts`、`server/store.ts`、`shared/types.ts` 为准。
 > 说明：`web/src/styles/`（`tokens.css`、`shell.css`、`components.css`、`pages.css`）已落盘；前端文案为「**来报**」。**阶段一公网 QA（旧本地登录版）**：e2e-main 171/171、响应式/a11y 45/45、官方 E2E 2/2、api-boundary 172/172。**最新（2026-12-21 21:00）**：登录页改为 **EADAF 单点登录**（无密码表单；`/auth/login` 跳 EADAF 授权）；**用户已实测 SSO 登录**；`/conversations` 已含真实 @ 对话；历史对话页合成数据 1440/390 实测通过；**官方 E2E 已改 SSO 版但本轮未重跑**；SSO 登录页/真实历史对话页截图尚未重拍（48/49 为清理前合成数据）；`docs/10` 为阶段一旧登录版快照。详见 08、09 与 [10-QA验收报告.md](./10-QA验收报告.md)。
 
 ## 1. 信息架构与路由
@@ -26,7 +26,7 @@
 
 - 工作台：总览（`/`，end）、项目群组（`/groups`）、项目任务（`/tasks`）、历史存档（`/archives`）、**历史对话（`/conversations`）**
 - 系统：自动化（`/automation`）、配置中心（`/config`；未就绪时显示“待配置”徽标）
-- 侧栏底部：**服务状态胶囊**——仅 `status-dot` + 状态文字（`检测中` / `已连接` / `服务异常` / `服务不可达`；`HEALTH_LABEL.degraded='服务异常'`；`aria-label=服务状态：…`；来源 `GET /healthz`）；**管理员头像 + 显示名**（`web/src/utils/user.ts:userDisplayName`：优先 EADAF `name`/displayName；**当 name 与 username 相同（如 admin 用户 name=admin）或为空时，不显示用户名，回退角色称呼：`SUPER_ADMIN→超级管理员`，否则 `管理员`**；普通用户如 `fang`/name=方 → 「方」；dev-login → 「平台管理员」）+ 退出登录图标。**不再显示**角色/环境标签（原 `@admin · 生产环境`）、`EADAF 数据引擎` 文案与 `admin` 用户名；`sidebar__workspace`、`side-status__label`、`side-status__meta`、`side-admin__role`、`sidebar__footnote` 已从 JSX 删除。
+- 侧栏底部：**仅管理员头像 + 显示名 + 退出登录图标**；**`.side-status` 整块已删除**（无 dot/状态文字/aria-label；`HEALTH_LABEL` 从 sidebar 移除）；**顶部 topbar 仍保留「系统运行正常 + 日期 + Asia/Shanghai」**。**显示名（`ee71a18` 更正）**：`web/src/utils/user.ts:userDisplayName` **直接显示 EADAF 姓名 name/displayName**，仅当为空时回退「管理员」；**不做 username 相等比较、不做角色回退**——EADAF admin 的姓名就是 `admin` → 显示 `admin`（不是“超级管理员”）；fang/name=方 → 「方」；dev-login → 「平台管理员」；Dashboard 问候语同。`sidebar__workspace`、`side-status__label`/`meta`、`side-admin__role`、`sidebar__footnote` 已从 JSX 删除，`hostOf` 不用于侧栏。
 - **品牌/版本与页脚（`b307c78`）**：`BrandWordmark` 新增 `version`；侧栏 `<BrandWordmark size={40} version={meta?.version ?? '0.1.0'}>` 在「来报」右上角显示小徽标 `v0.1.0`（title=`FSPM v0.1.0`）；**登录页左侧顶部 `.login-brand__top`（原 `<BrandWordmark inverse subtitle="飞书 AI 虚拟项目经理 · FSPM" />` 整块）已在 `573e7eb` 移除**（`BrandWordmark` import 与 `shell.css` 的 `.login-brand__top,` 选择器行一并删除）；登录页左侧只剩价值文案/底部两项，右侧卡片仍保留 `BrandMark` + 「来报 / 飞书 AI 虚拟项目经理 · 管理后台」。**`app-foot` 页脚仅「来报 · 管理后台」**（原“来报 · 飞书 AI 虚拟项目经理”“数据由 EADAF 提供”及分隔点已删）。
 - **侧栏工作台/数据引擎文案已删**：原 `来报工作台 · WORKSPACE`、`EADAF 数据引擎`、`eadaf.jiayuanzhizao.com · FSPM v0.1.0` 等不再渲染；`hostOf` 不再用于侧栏。
 - 顶栏/面包屑：按路由生成“工作台 / 群组详情”等；移动端汉堡按钮打开 `Drawer` 导航（`mobile-nav-drawer`）；有 `skip-link` 直达 `#main-content`。
@@ -65,8 +65,8 @@
 | `AppShell` | 侧栏+顶栏+内容区；健康状态轮询（`fetchHealth`）；待配置徽标（`getConfig`）；移动端 Drawer；退出确认；面包屑；搜索/通知类入口按实际实现 |
 | `PageHeader` | 页面 eyebrow/标题/描述/右侧操作/额外 meta（统一样式） |
 | `ui.tsx` | `StatCard`、`Badge`、`Notice`、`EmptyState`、`ErrorState`、`PageTabs`、`ConfirmModal`、`CopyButton`、`ProgressBar`、`Sk`（骨架）、`Avatar` 等基础件 |
-| `TaskDrawer` | 任务只读详情抽屉：标题/编号/项目/负责人/状态/优先级/进度/起止/截止/完成、描述、来源摘录、标签、完成说明、归档信息、多维表格链接等 |
-| `ArchiveDrawer` | 归档详情抽屉：任务快照、归档批次（`batchKey`、文件、SHA-256、大小、删除计数、时间）、本地备份 `LocalBackupInfo`（可用/校验/说明）、manifest 摘要、下载按钮等 |
+| `TaskDrawer` | 任务只读详情抽屉：标题/编号/项目/负责人/状态/优先级/进度/起止/截止/完成、描述、来源摘录、标签、完成说明、归档信息（状态/批次/归档时间；**无 localBackup 卡、无文件路径/下载文案**）、多维表格链接等；**hero 右上「复制任务链接」**（onDark CopyButton，`${origin}/tasks?task=<id>`；从 Dashboard 等打开也复制同一链接） |
+| `ArchiveDrawer` | 归档详情抽屉（**新口径 `ee71a18`**）：任务摘要、归档批次（`batchKey`、任务数、删除成功/失败、错误、时间、触发方式）、manifest 摘要、时间线（保留期内 → 到期直接删表格 → 归档完成（EADAF 长期保留） / 删除失败待重试）；**已删除本地备份整节、下载按钮、文件/SHA 字段与 LocalBackupInfo 展示** |
 | `GroupFormModal` | 新增/编辑群组表单（字段/校验见 §5） |
 | `PingModal` | 发送测试消息：可选自定义文案（≤1000 字）、发送结果/失败原因提示 |
 | `BriefCard` | 周报记录卡片（周区间、状态、摘要/模型、发送时间等） |
@@ -104,7 +104,7 @@
 
 ### 3.2 总览 `/`（`DashboardPage`，36 KB）
 
-- **页头**：eyebrow `OVERVIEW · 项目作战室`；动态问候/摘要（`{greeting}，{userDisplayName(user)}`——与侧栏同一 helper；如 admin → 「超级管理员」、fang/name=方 → 「方」、dev-login → 「平台管理员」，**不再显示 `admin` 用户名**）；右侧刷新。
+- **页头**：eyebrow `OVERVIEW · 项目作战室`；动态问候/摘要（`{greeting}，{userDisplayName(user)}`——与侧栏同一 helper；**直接显示 EADAF 姓名**：admin 姓名即 admin → 「admin」、fang/name=方 → 「方」、dev-login → 「平台管理员」；仅姓名为空才回退「管理员」；**不做角色回退/不显示“超级管理员”**）；右侧刷新。
 - **配置就绪区**：
   - 未就绪：`SetupGuide`——完成度环（`配置完成度 x/4`）+ 4 个步骤（DeepSeek 模型 / 飞书应用凭据 / 事件接入 / 接入项目群）的 `done`、说明、`actionLabel` 链接到 `/config?section=model|feishu` 或 `/groups`；引导“下一步”。
   - 已就绪：`SetupReadyStrip`——四个就绪 chip（含 `detail` tooltip）与跳转链接。
@@ -138,33 +138,33 @@
 - **错误/加载**：加载骨架；不存在 → “没有找到这个项目群”（返回列表）；`群组详情加载失败` + 重试；刷新失败保留旧数据提示；状态切换/测试消息失败内联提示。
 - **数据源**：`GET /api/admin/groups/:id` → `{group, tasks, recentArchives, recentRuns, recentBriefs}`；失败/非法 UUID → 404 `GROUP_NOT_FOUND`。
 
-### 3.5 项目任务 `/tasks`（`TasksPage`，19 KB）
+### 3.5 项目任务 `/tasks`（`TasksPage`，约 20 KB；**任务可分享 URL + 打开多维表格**）
 
-- **页头**：标题“项目任务”；说明“跨项目群查看任务状态、负责人、进度与到期风险。任务由机器人、AI 与多维表格同步写入，管理后台只读查看”；刷新。
-- **筛选栏**：状态 `PageTabs`（全部 / 待开始 / 进行中 / 已阻塞 / 已完成 / 已取消，展示 `counts`）；搜索（“搜索任务标题、编号、负责人…”）；项目群下拉（“全部项目群”）；排序下拉（最近更新 `updated_desc` / 最近创建 `created_desc` / 截止时间 `due_asc` / 优先级 `priority_desc`）；结果计数（`aria-live`）。
-- **表格**（`scroll={{x:1000}}`）：任务（标题/taskNo/项目/标签）、负责人（头像+姓名）、状态、优先级、进度条、截止/到期状态（逾期/即将到期/正常/无截止/已完成高亮）、最近更新等；行可点击（键盘可达）打开 `TaskDrawer`（只读）。
-- **`TaskDrawer`**：任务编号/标题/状态/优先级/负责人/项目/进度/起止/完成/保留到期/归档状态/归档批次/本地备份/来源/标签/描述/来源摘录/完成说明/创建者/时间等；无编辑/删除按钮。非 `archived` 时下载不可用并提示（`LocalBackupInfo=null`）。
-- **状态**：加载骨架/表格加载；`任务列表加载失败` + 重试；刷新失败保留旧数据；两种空态（无任务记录 vs 筛选无结果）。
-- **数据源**：`GET /api/admin/tasks?status&groupId&search&page&pageSize&sort` → `{items, pagination, counts}`；`GET /api/admin/tasks/:id` → `TaskDetailResponse`；非法 UUID → 404；`pageSize` 1–100（默认 10）。
+- **页头**：标题“项目任务”；说明“跨项目群查看任务状态、负责人、进度与到期风险。任务由机器人、AI 与多维表格同步写入，管理后台只读查看”；actions：**「打开多维表格」在「刷新」前**——`TableOutlined`、`href=bitableUrl`、`target=_blank`、`rel=noopener noreferrer`；href 取当前 groupId 筛选群或首个有 `bitableUrl` 的群（当前=`https://icnokjhvovww.feishu.cn/base/SX7Ub7bxXaoYOtsgvfLcz5ZfnFw`）；实测 DOM 顺序：打开多维表格 → 刷新。
+- **筛选栏**：状态 `PageTabs`（全部/待开始/进行中/已阻塞/已完成/已取消）；搜索；项目群下拉；排序（`updated_desc`/`created_desc`/`due_asc`/`priority_desc`）；结果计数（`aria-live`）。
+- **任务可分享 URL（`ee71a18`）**：点击任务标题或行 → `updateParams({task: task.id})`，URL 变为 **`/tasks?task=<taskId>`**（**保留现有 status/group/search/sort/page 参数**）；刷新/直接打开该 URL 自动打开右侧 `TaskDrawer`（列表里找不到时由 `getTaskDetail(taskId)` 拉取）；关闭抽屉用 **replace** 移除 `task` 回到 `/tasks`（`closeTask = updateParams({task:null},{replace:true})`）；实测点击后 URL、reload 后 drawer 正常、关闭回 `/tasks`。
+- **表格**：任务（标题/taskNo/项目/标签）、负责人（头像+姓名）、状态、优先级、进度条、截止/到期状态、最近更新等；行/标题可点击（键盘可达）打开 `TaskDrawer`（只读）。
+- **`TaskDrawer`**：任务编号/标题/状态/优先级/负责人/项目/进度/起止/完成/保留到期/归档状态/归档批次/来源/标签/描述/来源摘录/完成说明/创建者/时间等；**hero 右上「复制任务链接」**（`CopyButton` onDark；绝对地址 `${origin}/tasks?task=<encodeURIComponent(id)>`；从 Dashboard 等入口打开也复制同一链接）；**不再有 localBackup 卡与归档文件路径/下载文案**；无编辑/删除按钮。
+- **状态/数据源**：加载骨架；`任务列表加载失败`+重试；刷新失败保留旧数据；两种空态；`GET /api/admin/tasks?...`、`GET /api/admin/tasks/:id`；非法 UUID → 404；`pageSize` 1–100（默认 10）。
 
-### 3.6 历史任务存档 `/archives`（`ArchivesPage`，36 KB）
+### 3.6 历史任务存档 `/archives`（`ArchivesPage`，约 36 KB；**新语义：EADAF 长期保留，到期直接删 Bitable**）
 
-- **页头**：标题“历史任务存档”；说明归档生命周期（保留期 → 先备份本地并校验 SHA-256 → 再删多维表格）；`?new` 无；刷新。
-- **策略条（`archive-policy`）**：生命周期步骤（完成 → 保留 N 天 → 本地备份+SHA-256 → 删除多维表格 → 可检索/下载）；保留期取 `runtime/status` 配置（默认 30 天）。
-- **统计（`StatCard`）**：全部完成 / 保留期内 / 已归档 / 归档失败 / 到期待归档（`dueForArchive`）。
-- **筛选**：`PageTabs`：全部 / 保留期 / 已归档 / 归档失败（对应 `status=all|retained|archived|failed`）；搜索（任务标题/编号/负责人等）；项目群；完成日期 `from`/`to`（Asia/Shanghai 自然日，含首尾）；排序（完成时间倒序/正序/标题）；导出 CSV（当前筛选、忽略分页、最多 5000 条，含 BOM；按钮 loading；失败 toast）。
-- **表格**：任务（编号/标题/项目/负责人/来源）、完成时间、保留期进度（`daysRemaining`/`retentionUntil` 进度条 + aria-label）、归档状态 Badge、归档批次（可复制 `archiveBatchId`）、操作（查看详情/下载按归档状态启用/禁用）。
-- **`ArchiveDrawer`**：任务摘要；归档批次信息（`batchKey`、status、scope、`filePath`/`fileName`、`fileSha256`、`fileSize`、`taskCount`、删除成功/失败、错误、时间、触发方式）；`LocalBackupInfo`（`available`/`verified`/`note`/`size`/`sha256`）；`manifestJson` 清单摘要（任务清单/哈希）；下载批次 JSONL 按钮（未归档时说明“尚在保留期，不可下载”；文件缺失/校验不通过时显示 note 并提示恢复备份；失败 toast）；可能含“刷新校验”。
-- **空态**：无完成记录（生命周期步骤示意 + 保留期说明）vs 筛选无结果；**不伪造归档数据**。
-- **错误/加载**：骨架；`历史存档加载失败` + 重试；刷新失败保留旧数据；下载/导出失败可读提示。
-- **数据源**：`GET /api/admin/archives?status&groupId&search&from&to&page&pageSize&sort` → `{items, pagination, summary}`；`GET /api/admin/archives/:id` → `{task, group, localBackup, archiveBatch}`；`GET /api/admin/archives/:id/download`（`res.download` 批次 JSONL，写审计）；`GET /api/admin/archives/export`（CSV，写审计）。非法日期 → 400；非法 UUID → 404。
+- **页头**：标题“历史任务存档”；说明“来报（EADAF）长期保存全部任务；已完成任务只在多维表格中保留 30 天，到期后由调度器直接删除多维表格里的任务记录。这里可按状态、项目群、完成日期检索并导出 CSV。”
+- **策略条（`archive-policy`）**：`ARCHIVE PLAYBOOK · 30 天归档策略`；**完成 → 多维表格保留 N 天 → 到期直接删除**；说明“来报（EADAF）长期保存所有任务；已完成任务只会在多维表格中保留 N 天（默认 30，可配置）；到期后调度器直接从多维表格删除该任务记录，**不做本地备份文件、不做 SHA-256 校验**；EADAF 中的任务记录不受影响，可长期检索。”
+- **生命周期示意/空态**：任务完成·EADAF 长期保留 → 多维表格保留 N 天 → 到期直接删表格记录·EADAF 长期保留；空态“还没有完成的任务存档”/无完成记录；**不再有本地备份/下载步骤**。
+- **统计**：全部完成 / 保留期中 / 已归档 / 归档失败 / 到期未归档（`dueForArchive`）；tab=`保留期中/已归档/归档失败`；「已归档」提示“已从多维表格删除记录 · EADAF 任务保留”；归档失败提示“多维表格记录删除失败 · 下次扫描重试”；Notice 说明失败记录下次自动重试、EADAF 任务完整保留。
+- **筛选/表格/分页**：`status=all|retained|archived|failed`；搜索、项目群、完成日期、排序；导出 CSV（当前筛选、忽略分页、最多 5000 条、BOM，写审计；18 列，**无本地备份文件/归档 SHA256 列**）；表格列有任务（编号/标题/项目/负责人/来源）、完成时间、保留期进度、归档状态、归档批次（可复制）、操作（查看详情；**无下载按钮**）；分页脚注“EADAF 长期保留全部任务，归档只删除多维表格中的已完成记录”。
+- **`ArchiveDrawer`**：任务摘要；归档批次（`batchKey`、status、scope、taskCount、deletedBitableCount、deleteFailedCount、错误、时间、触发方式、manifestJson 摘要）；时间线/提示：“保留期内→到期直接删表格→归档完成（EADAF 长期保留）”“删除失败待重试”；**已删除本地备份整节、文件/SHA 字段、LocalBackupInfo、下载按钮**。
+- **数据源**：`GET /api/admin/archives?...` → `{items, pagination, summary}`；`GET /api/admin/archives/:id` → `{task, group, localBackup, archiveBatch}`（`localBackup` 仅为向后兼容保留，新流程恒为 null/无文件）；`GET /api/admin/archives/export`（CSV）；**`GET /api/admin/archives/:id/download` 已废弃/不再产生文件**（保留兼容，未归档或无文件返回既有错误）。
+- **错误/加载**：骨架；`历史存档加载失败`+重试；刷新失败保留旧数据；导出失败可读提示；筛选无结果/无失败记录区分。
+- **验证**：本地 Playwright（归档页新 copy、ArchiveDrawer 无本地备份/SHA/下载）；公网 bundle 校验含「到期直接删除」等新文案、无“先备份本地并校验/本地已归档”；截图 `.state/p9-archives-1440.png`、`.state/p9-archive-drawer-1440.png`。
 
 ### 3.7 自动化 `/automation`（`AutomationPage`，约 28 KB；**调度器已启用 + 手动运行**）
 
 - **页头**：eyebrow `AUTOMATION · 运行策略与记录`；标题“自动化与运行记录”；说明“每周简报、到期提醒、30 天归档由调度器按计划自动执行；运行结果、归档批次与周报记录实时回看。多维表格同步当前为来报 → 表格单向写入（回写同步为后续能力）。”；meta：`{N} 项运行策略`、已发送周报 N、已归档任务 N、运行记录 N 条；右上按钮：**「手动运行」下拉** + 刷新 + 调整运行规则。
 - **手动运行（2026-12-21 21:20 新增）**：`Dropdown` 3 项——「立即执行到期提醒扫描」「立即生成并发送本周周报」「立即执行 30 天归档扫描」；执行中按钮 loading/禁用；完成 toast：`到期提醒扫描完成：发送 N 条提醒` / `每周简报执行完成：发送 N 份周报` / `归档扫描完成：归档 N 条任务`；随后 `reload()` 刷新策略/记录/批次/周报/统计；失败 `message.error(describeError)`。调用 `POST /api/admin/automation/run`（`{jobType}`；服务端 force=true、共用幂等键；重复点击提醒可返回“发送 0 条提醒”）。
 - **启用 Notice**：`schedules` 中任一 `stage=active` → 绿色 Notice「**调度器已启用**」+“到期提醒、每周简报与 30 天归档已进入运行阶段；运行结果、归档批次与周报记录会持续更新在下方列表。需要立即验证时可用右上角「手动运行」。”；无 active 时才显示旧 `stage-banner`“定时调度尚未启用…”（当前三项 active，故旧文案不出现）。
-- **运行策略卡片（4 个，`schedule-card`）**：每周简报（`每周六 11:00`；**active**）、到期提醒（`每 30 分钟扫描`；**active**）、30 天归档（`每日 03:00 扫描`；**active**）、多维表格同步（`每 5 分钟`；**planned**，描述“来报 → 多维表格单向写入；回写同步为后续”）。每卡：序号、图标、标题、cadence、描述、启用 Badge、下次计划运行、`StageBadge`；active 显示运行中提示；未启用显示“已停用，不安排下次运行”。（**UI cadence/nextRunAt 仍为半点展示，实际 tick 60s，以 05 §2.3 为准**。）
+- **运行策略卡片（4 个，`schedule-card`）**：每周简报（`每周六 11:00`；**active**）、到期提醒（`每 30 分钟扫描`；**active**）、30 天归档（`每日 03:00 扫描`；**active**；描述“已完成任务在多维表格保留 30 天；到期后直接从多维表格删除记录（EADAF 长期保留任务，不写本地备份、不做 SHA-256 校验）”；删除文件/SHA 列）、多维表格同步（`每 5 分钟`；**planned**，描述“来报 → 多维表格单向写入；回写同步为后续”）。每卡：序号、图标、标题、cadence、描述、启用 Badge、下次计划运行、`StageBadge`；active 显示运行中提示；未启用显示“已停用，不安排下次运行”。（**UI cadence/nextRunAt 仍为半点展示，实际 tick 60s，以 05 §2.3 为准**。）
 - **运行记录**：`JobRun` 类型（`weekly_brief`/`expiry_reminder`/`archive_completed`/`bitable_sync` 等）中文标签、状态 Badge、群组、耗时、摘要、时间、错误/明细展开；空态“暂无运行记录”（当前已有提醒/周报/归档真实记录）。
 - **归档批次**：`batchKey`、群组、文件、任务数/删除计数、时间、错误；`fileExists`；空态“尚无归档批次”（归档临时测试批次已清理，当前无归档批次）。
 - **周报记录**：`BriefCard`（周区间、标题、状态、模型、发送时间/消息 ID、错误）；当前 1 份 `sent`（2026-12-21~2026-12-27，含 T-0001）。
@@ -212,7 +212,7 @@
 | 补充指令 `promptGuidance` | 多行文本 | 0–4000 字符；placeholder 示例“汇报先给结论，再列风险与待决事项；…不虚构进展”；阶段二生效；不得覆盖安全规则 |
 | 每周简报 | 固定节奏 Badge + Switch | “固定节奏：每周六 11:00 · {timezone}（不可修改）”；开关 `weeklyBriefEnabled`；已启用“每周六定时生成并发送周报” / 停用说明 |
 | 到期提醒 | Switch + 小时数 InputNumber + 预设 chips | `reminderEnabled`；`reminderLeadHours` 1–168，默认 24；文案“对即将到期及已逾期且未完成的任务，在群内 @ 责任人催办；同一提醒阶段只提醒一次，避免重复打扰”；“到达截止前 N 小时开始提醒（1–168）；已逾期任务也会被提醒”；停用时说明提前小时数暂不生效 |
-| 30 天归档 | Switch + 天数 InputNumber + 预设 chips + “恢复 30 天” | `archiveEnabled`；`archiveRetentionDays` 1–365（`MAX_ARCHIVE_RETENTION_DAYS`），默认 30（需求基线 Badge）；说明“保留期从任务完成时间起算；到期后先备份到本地并校验 SHA-256，确认无误再删除多维表格记录”；调整仅影响之后新完成的任务；停用时说明不自动备份与删除 |
+| 30 天归档 | Switch + 天数 InputNumber + 预设 chips + “恢复 30 天” | `archiveEnabled`；`archiveRetentionDays` 1–365（`MAX_ARCHIVE_RETENTION_DAYS`），默认 30（需求基线 Badge）；说明“已完成任务在多维表格中保留 N 天（保留期从完成时间起算）；到期后调度器直接从多维表格删除该任务记录。EADAF 长期保留全部任务，不写本地备份、不做 SHA-256 校验”；到期后先备份到本地并校验 SHA-256，确认无误再删除多维表格记录”；调整仅影响之后新完成的任务；停用时说明不自动备份与删除 |
 
 **配置页通用行为**：
 - 表单初值来自 `GET /api/admin/config`；保存 `PUT /api/admin/config` 只提交非密钥字段与**本次新输入的非空密钥**（留空不发送，避免覆盖）；成功 toast“配置已保存并生效”，用响应更新表单与就绪度/快照；失败显示顶部错误条/字段错误（`parseFieldErrors` 映射 zod `details`）。
@@ -430,5 +430,7 @@
 - [x] 交互细节（卡片“发送测试消息”入口、表格列、自动化页筛选等）已由 QA 公网 E2E 覆盖；QA 完整报告见 [10-QA验收报告.md](./10-QA验收报告.md)（约 420 行）。
 - [x] **阶段二「历史对话」**：按 `ConversationsPage.tsx` 核对页面文案/筛选/状态/空态/错误态/API（2 个只读接口；`CONVERSATION_NOT_FOUND`）；合成数据 1440/390 实测无横向溢出、0 console error（截图 48/49）；**当前已显示真实 @ 对话/确认消息**；真实数据下响应式未重测。
 - [x] **自动化页/手动运行（21:20，`35fc39b`）**：按 `AutomationPage.tsx`、`scheduler.ts` 核对：active Notice、手动 3 项、toast/loading/reload、schedules active/planned、旧文案条件显示、`.state/p4-automation-1440.png` 本地截图；**本地 Playwright 通过**；完整 E2E 未重跑；真实定时触发未验证。
-- [x] **UI 文案/布局精简（2026-12-22，`b307c78`）**：侧栏删 `sidebar__workspace`/`side-status__label`/`side-status__meta`/`side-admin__role`/`sidebar__footnote`，状态胶囊仅 dot+状态文字（degraded=服务异常）；版本徽标 `v0.1.0` 在「来报」右上（title `FSPM v0.1.0`）；显示名 helper（admin→超级管理员、fang/name=方→方、dev→平台管理员）；登录 h2=「登录」、删除 `login-security`、图标进 `login-card__intro`、foot 仅版权、左侧底部“EADAF 统一身份认证 · 加密存储”；`app-foot` 仅「来报 · 管理后台」。**本地 Playwright 1440/390 已检（h2、图标位置、无 login-security、foot 仅版权、侧栏无旧文案、drawer/无溢出、版本徽标/页脚）；公网部署后登录页复核通过**；截图 `.state/p7-login-1440.png`、`.state/p7-sidebar-1440.png`、`.state/p7-login-mobile-390.png`、`.state/p7-sidebar-mobile-390.png`（未入 docs/assets）；`pnpm test` 34/34 未变。**追加 `573e7eb`**：登录页左侧顶部 `.login-brand__top`（inverse `BrandWordmark` 副标题）整块移除、`BrandWordmark` import 与 `shell.css` `.login-brand__top,` 选择器行删除；公网 Playwright 验证 `.login-brand__top`=0、左侧 `.brand-wordmark`=0、h2=登录，1440 截图 `.state/p8-login-1440.png`。
+- [x] **UI 文案/布局精简（2026-12-22，`b307c78`）**：侧栏删 `sidebar__workspace`/`side-status__label`/`side-status__meta`/`side-admin__role`/`sidebar__footnote`，状态胶囊仅 dot+状态文字（degraded=服务异常）；版本徽标 `v0.1.0` 在「来报」右上（title `FSPM v0.1.0`）；显示名 helper（admin→admin（旧口径“超级管理员”已撤销，见 `ee71a18`）、fang/name=方→方、dev→平台管理员）；登录 h2=「登录」、删除 `login-security`、图标进 `login-card__intro`、foot 仅版权、左侧底部“EADAF 统一身份认证 · 加密存储”；`app-foot` 仅「来报 · 管理后台」。**本地 Playwright 1440/390 已检（h2、图标位置、无 login-security、foot 仅版权、侧栏无旧文案、drawer/无溢出、版本徽标/页脚）；公网部署后登录页复核通过**；截图 `.state/p7-login-1440.png`、`.state/p7-sidebar-1440.png`、`.state/p7-login-mobile-390.png`、`.state/p7-sidebar-mobile-390.png`（未入 docs/assets）；`pnpm test` 34/34 未变。**追加 `573e7eb`**：登录页左侧顶部 `.login-brand__top`（inverse `BrandWordmark` 副标题）整块移除、`BrandWordmark` import 与 `shell.css` `.login-brand__top,` 选择器行删除；公网 Playwright 验证 `.login-brand__top`=0、左侧 `.brand-wordmark`=0、h2=登录，1440 截图 `.state/p8-login-1440.png`。
 - [x] **EADAF SSO 登录（21:00）**：按 `server/sso.ts`、`LoginPage.tsx`、`auth.tsx` 核对：无密码/用户名输入、「使用 EADAF 账号登录」→ `/auth/login`、错误码/已退出提示、登出 `logoutUrl` 跳转、本地 dev-login 仅回环；**用户已实测 SSO 登录**；E2E/smoke/qa:group 已改但未重跑；真实登出/无权限角色/首次改密未实测；docs/10 为旧登录版快照。
+
+- [x] **第四轮 UI/语义（2026-12-22，`ee71a18`）**：侧栏 `.side-status` 整块删除（JSX/CSS/aria；HEALTH_LABEL 不再用于 sidebar；topbar 保留「系统运行正常+日期+Asia/Shanghai」）；`userDisplayName` 改直接显示 EADAF 姓名（admin 姓名即 admin→admin、fang/name=方→方、dev→平台管理员；仅空回退管理员；**撤销“超级管理员”角色回退**）；TasksPage 任务分享 URL `/tasks?task=<id>`（保留筛选参数、刷新/直达自动开 Drawer、列表找不到用 getTaskDetail、关闭 replace 移除 task）+ hero「复制任务链接」；PageHeader「打开多维表格」在「刷新」前（当前群/首个有 Base 的群→SX7…）；**归档新语义**：ArchivesPage/ArchiveDrawer/TaskDrawer/Automation/Config/GroupDetail/Dashboard/Login 卖点 03 全改“EADAF 长期保留，到期直接删 Bitable”，删除本地备份/SHA/下载/文件字段；CSV 18 列去本地备份文件/归档SHA256；`data/archives` 不再使用；旧 download/localBackup/file* 仅兼容保留（已废弃）。**验证**：本地 Playwright（无 side-status、打开多维表格/刷新顺序、task URL/reload/关闭、归档页 copy、ArchiveDrawer 无本地备份/SHA/下载）；公网 bundle 校验（has 打开多维表格/复制任务链接/到期直接删除；无 先备份本地并校验/本地已归档/side-status__label）；截图 `.state/p9-task-drawer-1440.png`、`.state/p9-archives-1440.png`、`.state/p9-archive-drawer-1440.png`；typecheck 0、单测 34/34；**未重跑完整 E2E；真实 30 天到期自动删除/删除失败重试未验证**；docs/10 未改。
