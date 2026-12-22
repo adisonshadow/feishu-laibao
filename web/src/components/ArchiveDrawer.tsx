@@ -1,24 +1,20 @@
-import { useEffect, useState } from 'react';
-import { App, Button, Drawer } from 'antd';
+import { Button, Drawer } from 'antd';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
   CloseCircleFilled,
   CloseOutlined,
-  DownloadOutlined,
   ExclamationCircleFilled,
-  FolderOpenOutlined,
   InboxOutlined,
   LinkOutlined,
   LockOutlined,
-  SafetyCertificateOutlined,
   SyncOutlined,
   WarningFilled,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
-import type { ArchiveBatchItem, LocalBackupInfo, TaskItem } from '@shared/types';
+import type { ArchiveBatchItem, TaskItem } from '@shared/types';
 import { SOURCE_TYPE_LABELS } from '@shared/constants';
-import { describeError, downloadArchiveFile, getArchiveDetail } from '@/api';
+import { describeError, getArchiveDetail } from '@/api';
 import { useApi } from '@/hooks/useApi';
 import {
   ArchiveStatusBadge,
@@ -36,11 +32,9 @@ import {
 import type { NoticeTone, Tone } from '@/components/ui';
 import { cn } from '@/utils/misc';
 import {
-  formatBytes,
   formatDateTime,
   formatFullDate,
   formatRecentRelative,
-  shortHash,
   toMillis,
   truncateMiddle,
 } from '@/utils/time';
@@ -90,52 +84,33 @@ function sourceLabel(sourceType: string): string {
   return SOURCE_TYPE_LABELS[sourceType] ?? (sourceType || '未知来源');
 }
 
-function buildStatusCallout(
-  task: TaskItem,
-  batch: ArchiveBatchItem | null,
-  backup: LocalBackupInfo | null,
-  nowMs: number,
-): StatusCallout {
+function buildStatusCallout(task: TaskItem, batch: ArchiveBatchItem | null, nowMs: number): StatusCallout {
   const due = task.retentionUntil ? (toMillis(task.retentionUntil) ?? Number.POSITIVE_INFINITY) <= nowMs : false;
 
   if (task.archiveStatus === 'archive_failed') {
     return {
       tone: 'danger',
-      title: '归档失败，尚未生成可信的本地归档',
+      title: '从多维表格删除失败，等待下次重试',
       text: batch?.errorMessage
-        ? `归档批次错误：${batch.errorMessage}。请结合下方归档批次与自动化运行记录排查，等待下次扫描重试或人工恢复。`
-        : '未找到成功的归档批次记录。请检查归档批次与运行记录，等待下次归档扫描重试；在问题解决前，请保留原多维表格记录。',
+        ? `归档批次错误：${batch.errorMessage}。EADAF 中的任务记录完整保留，下一次归档扫描会自动重试删除。`
+        : '未找到成功的归档批次记录。EADAF 中的任务记录完整保留，下一次归档扫描会自动重试；也可在自动化页手动运行归档扫描。',
     };
   }
 
   if (task.archiveStatus === 'archived') {
-    if (!backup || !backup.available) {
-      return {
-        tone: 'danger',
-        title: '已标记为归档，但本地备份不可用',
-        text: `${backup?.note || '未找到本地归档备份信息'}。该任务已标记为归档，原多维表格记录可能已被删除；请尽快检查归档卷或从备份恢复，不要仅依赖原记录。`,
-      };
-    }
-    if (!backup.verified) {
-      return {
-        tone: 'warn',
-        title: '已标记为归档，但本地文件校验未通过',
-        text: `${backup.note || '本地文件存在，但 SHA-256 与归档记录不一致'}。仍可下载文件用于人工核对；请核对归档批次中的 SHA-256 并检查归档卷完整性。`,
-      };
-    }
     if (batch && batch.deleteFailedCount > 0) {
       return {
         tone: 'warn',
-        title: '本地备份已通过校验，但多维表格记录未全部删除',
-        text: `归档批次记录显示：成功删除 ${batch.deletedBitableCount} 条，失败 ${batch.deleteFailedCount} 条。请登录多维表格核对原记录，避免重复或遗留。`,
+        title: '已归档，但有多维表格记录未删除',
+        text: `归档批次显示：成功删除 ${batch.deletedBitableCount} 条，失败 ${batch.deleteFailedCount} 条。失败的记录已标记为「归档失败」，下次扫描会重试；EADAF 中任务记录不受影响。`,
       };
     }
     return {
       tone: 'success',
-      title: '本地归档完整，SHA-256 校验一致',
+      title: '已从多维表格删除任务记录',
       text: batch
-        ? `归档批次 ${batch.batchKey} 已完成本地备份与校验；多维表格已删除 ${batch.deletedBitableCount} 条记录，失败 ${batch.deleteFailedCount} 条。本地归档文件可随时下载。`
-        : '本地归档文件存在且 SHA-256 校验一致；未找到对应的归档批次明细，建议核对自动化记录。',
+        ? `归档批次 ${batch.batchKey}：成功删除 ${batch.deletedBitableCount} 条多维表格记录。EADAF（来报）长期保留该任务，可随时检索与导出。`
+        : '该任务已从多维表格删除；EADAF（来报）长期保留该任务，可随时检索与导出。',
     };
   }
 
@@ -143,16 +118,16 @@ function buildStatusCallout(
     if (due) {
       return {
         tone: 'warn',
-        title: '保留期已到，等待归档扫描',
-        text: `任务已完成，保留期至 ${formatFullDate(task.retentionUntil)}。下一次归档扫描（每日 03:00）会先备份本地并校验，确认无误后再删除多维表格记录；当前原记录仍在多维表格中。`,
+        title: '保留期已到，等待下一次归档扫描',
+        text: `任务已完成，多维表格保留期至 ${formatFullDate(task.retentionUntil)}。下一次归档扫描（每日 03:00）会直接从多维表格删除该任务记录；EADAF 中的任务不受影响。`,
       };
     }
     return {
       tone: 'info',
-      title: '任务仍在保留期内，尚未生成本地归档文件',
-      text: `任务完成于 ${formatFullDate(task.completedAt)}，保留期至 ${formatFullDate(task.retentionUntil)}${
+      title: '任务仍在多维表格保留期内',
+      text: `任务完成于 ${formatFullDate(task.completedAt)}，多维表格保留期至 ${formatFullDate(task.retentionUntil)}${
         typeof task.daysRemaining === 'number' ? `（剩余 ${task.daysRemaining} 天）` : ''
-      }。到期后将先备份本地并校验 SHA-256，再删除多维表格记录。`,
+      }。到期后调度器会直接从多维表格删除该任务记录；EADAF（来报）长期保存该任务。`,
     };
   }
 
@@ -163,12 +138,7 @@ function buildStatusCallout(
   };
 }
 
-function buildTimeline(
-  task: TaskItem,
-  batch: ArchiveBatchItem | null,
-  backup: LocalBackupInfo | null,
-  nowMs: number,
-): TimelineEvent[] {
+function buildTimeline(task: TaskItem, batch: ArchiveBatchItem | null, nowMs: number): TimelineEvent[] {
   const events: TimelineEvent[] = [];
   const dueReached = task.retentionUntil ? (toMillis(task.retentionUntil) ?? Number.POSITIVE_INFINITY) <= nowMs : false;
 
@@ -177,7 +147,7 @@ function buildTimeline(
     tone: 'done',
     title: '任务完成',
     time: task.completedAt,
-    description: '任务被标记为已完成，进入保留期；完成说明与来源摘录随归档一起保存。',
+    description: '任务被标记为已完成；EADAF（来报）长期保存该任务，多维表格中进入保留期。',
   });
 
   events.push({
@@ -185,41 +155,33 @@ function buildTimeline(
     tone: dueReached ? 'done' : 'pending',
     title: '保留期到期',
     time: task.retentionUntil,
-    description: dueReached ? '到达保留期节点，归档任务开始处理。' : '保留期内多维表格记录保持可用，不会被提前删除。',
+    description: dueReached ? '到达保留期节点，等待归档扫描从多维表格删除记录。' : '保留期内多维表格记录保持可用，不会被提前删除。',
   });
 
   if (task.archiveStatus === 'archived') {
-    const backupOk = Boolean(backup && backup.available && backup.verified);
-    events.push({
-      key: 'backup',
-      tone: backupOk ? 'done' : 'warn',
-      title: '本地备份并校验 SHA-256',
-      time: batch?.startedAt || task.archivedAt,
-      description: backup ? backup.note || '已写入本地归档文件并校验。' : '未找到本地备份信息，请检查归档卷。',
-    });
     events.push({
       key: 'cleanup',
       tone: batch && batch.deleteFailedCount > 0 ? 'warn' : 'done',
-      title: batch && batch.deleteFailedCount > 0 ? '删除多维表格记录（部分失败）' : '删除多维表格记录',
+      title: '从多维表格删除任务记录',
       time: batch?.finishedAt || task.archivedAt,
       description: batch
-        ? `成功删除 ${batch.deletedBitableCount} 条，失败 ${batch.deleteFailedCount} 条。`
-        : '未找到归档批次的删除明细。',
+        ? `成功删除 ${batch.deletedBitableCount} 条，失败 ${batch.deleteFailedCount} 条；EADAF 中的任务不受影响。`
+        : '未找到归档批次的删除明细；EADAF 中的任务不受影响。',
     });
     events.push({
       key: 'archived',
       tone: 'done',
       title: '归档完成',
       time: task.archivedAt || batch?.finishedAt,
-      description: batch ? `归档批次 ${batch.batchKey}` : '任务已标记为已归档。',
+      description: batch ? `归档批次 ${batch.batchKey}（仅记录删除批次与时间）` : '已标记为已归档；EADAF 中任务记录保留。',
     });
   } else if (task.archiveStatus === 'archive_failed') {
     events.push({
       key: 'failed',
       tone: 'danger',
-      title: '归档失败',
+      title: '从多维表格删除失败',
       time: batch?.finishedAt || task.updatedAt,
-      description: batch?.errorMessage || '归档流程失败，等待重试或人工排查。',
+      description: batch?.errorMessage || '等待下次扫描重试或人工排查；EADAF 中的任务保留。',
     });
   } else {
     events.push({
@@ -227,7 +189,7 @@ function buildTimeline(
       tone: 'pending',
       title: '等待归档扫描',
       time: null,
-      description: '每日 03:00 扫描到期任务：先备份本地并校验 SHA-256，再删除多维表格记录。',
+      description: '每日 03:00 扫描到期任务：直接从多维表格删除任务记录；EADAF 任务长期保留。',
     });
   }
 
@@ -294,57 +256,18 @@ function SubcardHead({
 }
 
 export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: ArchiveDrawerProps) {
-  const { message } = App.useApp();
   const { data, error, loading, reload } = useApi(() => getArchiveDetail(archiveId as string), [archiveId], {
     enabled: open && Boolean(archiveId),
   });
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setDownloadError(null);
-    setDownloading(false);
-  }, [archiveId, open]);
 
   const task = data?.task ?? initialTask ?? null;
-  const backup = data?.localBackup ?? null;
   const batch = data?.archiveBatch ?? null;
   const detailReady = Boolean(data);
 
-  const handleDownload = async () => {
-    if (!archiveId || downloading) return;
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      const { fileName } = await downloadArchiveFile(archiveId);
-      message.success(`已开始下载 ${fileName}`);
-    } catch (err) {
-      const text = describeError(err);
-      setDownloadError(text);
-      message.error(`下载失败：${text}`);
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   const nowMs = Date.now();
-  const callout = task && detailReady ? buildStatusCallout(task, batch, backup, nowMs) : null;
-  const events = task && detailReady ? buildTimeline(task, batch, backup, nowMs) : [];
-  const backupAvailable = Boolean(backup?.available);
+  const callout = task && detailReady ? buildStatusCallout(task, batch, nowMs) : null;
+  const events = task && detailReady ? buildTimeline(task, batch, nowMs) : [];
   const batchMeta = batch ? batchStatusMeta(batch.status) : null;
-  const backupVerifiedLabel = backup ? (backup.available ? (backup.verified ? '本地校验通过' : '本地校验未通过') : '本地校验未知') : '本地校验未知';
-
-  const downloadButton = backupAvailable ? (
-    <Button
-      type="primary"
-      icon={<DownloadOutlined />}
-      loading={downloading}
-      onClick={() => void handleDownload()}
-      className="callout-download"
-    >
-      下载本地归档文件
-    </Button>
-  ) : null;
 
   return (
     <Drawer
@@ -433,7 +356,7 @@ export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: Archive
                 }
               >
                 {describeError(error)}
-                {!data ? ' 当前展示列表摘要，本地备份与归档批次信息暂不可用。' : ''}
+                {!data ? ' 当前展示列表摘要，归档批次信息暂不可用。' : ''}
               </Notice>
             ) : null}
 
@@ -451,24 +374,9 @@ export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: Archive
 
             {callout ? (
               <div className="archive-callout">
-                <Notice tone={callout.tone} title={callout.title} action={downloadButton}>
+                <Notice tone={callout.tone} title={callout.title}>
                   {callout.text}
                 </Notice>
-                {downloadError ? (
-                  <Notice
-                    tone="danger"
-                    title="本地归档文件下载失败"
-                    action={
-                      backupAvailable ? (
-                        <Button size="small" icon={<DownloadOutlined />} loading={downloading} onClick={() => void handleDownload()}>
-                          重试下载
-                        </Button>
-                      ) : undefined
-                    }
-                  >
-                    {downloadError}
-                  </Notice>
-                ) : null}
               </div>
             ) : null}
 
@@ -592,12 +500,6 @@ export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: Archive
                             <Badge tone={batchMeta?.tone ?? 'neutral'} size="sm">
                               {batchMeta?.label ?? batch.status}
                             </Badge>
-                            <Badge tone={batch.fileExists ? 'mint' : 'coral'} icon={batch.fileExists ? <CheckCircleFilled /> : <ExclamationCircleFilled />} size="sm">
-                              {batch.fileExists ? '归档文件存在' : '归档文件缺失'}
-                            </Badge>
-                            <Badge tone={backup?.verified ? 'mint' : 'amber'} size="sm">
-                              {backup?.verified ? '本地校验通过' : backupVerifiedLabel}
-                            </Badge>
                           </>
                         }
                       />
@@ -613,40 +515,7 @@ export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: Archive
                           <span className="kv__aside"> · {batch.scope === 'all' ? '全量范围' : batch.scope || '—'}</span>
                         </Kv>
                         <Kv label="触发方式">{triggerLabel(batch.triggeredBy)}</Kv>
-                        <Kv label="文件名" wide mono>
-                          {batch.fileName ? (
-                            <span className="mono-inline">
-                              <code className="mono mono-wrap">{batch.fileName}</code>
-                              <CopyButton text={batch.fileName} label="复制文件名" />
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </Kv>
-                        <Kv label="文件路径" wide mono>
-                          {batch.filePath ? (
-                            <span className="mono-inline">
-                              <code className="mono mono-wrap">{batch.filePath}</code>
-                              <CopyButton text={batch.filePath} label="复制文件路径" />
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </Kv>
-                        <Kv label="文件 SHA-256" wide mono>
-                          {batch.fileSha256 ? (
-                            <span className="mono-inline mono-inline--top">
-                              <code className="mono mono-wrap hash-full">{batch.fileSha256}</code>
-                              <CopyButton text={batch.fileSha256} label="复制 SHA-256" successText="已复制 SHA-256" />
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </Kv>
-                        <Kv label="文件大小">{formatBytes(batch.fileSize)}</Kv>
-                        <Kv label="任务 / 文件数">
-                          {batch.taskCount} 条任务 · {batch.fileCount} 个文件
-                        </Kv>
+                        <Kv label="任务数">{batch.taskCount} 条已完成任务</Kv>
                         <Kv label="删除结果">
                           <span className={batch.deleteFailedCount > 0 ? 'tone-coral' : undefined}>
                             成功 {batch.deletedBitableCount} 条 · 失败 {batch.deleteFailedCount} 条
@@ -654,9 +523,6 @@ export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: Archive
                         </Kv>
                         <Kv label="开始时间">{batch.startedAt ? formatFullDate(batch.startedAt) : '—'}</Kv>
                         <Kv label="结束时间">{batch.finishedAt ? formatFullDate(batch.finishedAt) : '—'}</Kv>
-                        <Kv label="归档文件是否存在">
-                          {batch.fileExists ? '存在' : '缺失'}
-                        </Kv>
                       </dl>
                       {batch.errorMessage ? (
                         <div className="form-error" role="alert">
@@ -672,92 +538,7 @@ export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: Archive
                       </span>
                       <div>
                         <div className="subcard__empty-title">暂无归档批次记录</div>
-                        <p>任务可能仍在保留期，或归档在创建批次前失败。归档完成后会在这里显示批次标识、文件哈希与删除结果。</p>
-                      </div>
-                    </div>
-                  )}
-                </section>
-
-                <section className="detail-section" aria-label="本地备份状态">
-                  <h3 className="detail-section__title">本地备份状态</h3>
-                  {backup ? (
-                    <div className={cn('subcard', 'backup-card', backup.available && backup.verified ? 'backup-card--ok' : 'backup-card--warn')}>
-                      <SubcardHead
-                        icon={<SafetyCertificateOutlined />}
-                        title="本地归档文件"
-                        badges={
-                          <>
-                            <Badge tone={backup.available ? 'mint' : 'coral'} dot size="sm">
-                              {backup.available ? '文件可用' : '文件不可用'}
-                            </Badge>
-                            <Badge tone={backup.verified ? 'mint' : 'amber'} icon={backup.verified ? <CheckCircleFilled /> : <ExclamationCircleFilled />} size="sm">
-                              {backup.verified ? 'SHA-256 校验一致' : 'SHA-256 校验未通过'}
-                            </Badge>
-                          </>
-                        }
-                      />
-                      <p className={cn('subcard__note', !backup.available && 'subcard__note--danger', backup.available && !backup.verified && 'subcard__note--warn')}>
-                        {backup.note || '暂无本地备份说明。'}
-                      </p>
-                      <dl className="kv-grid kv-grid--compact">
-                        <Kv label="本地文件路径" wide mono>
-                          {backup.filePath ? (
-                            <span className="mono-inline mono-inline--top">
-                              <code className="mono mono-wrap">{backup.filePath}</code>
-                              <CopyButton text={backup.filePath} label="复制本地文件路径" />
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </Kv>
-                        <Kv label="记录 SHA-256" wide mono>
-                          {backup.sha256 ? (
-                            <span className="mono-inline mono-inline--top">
-                              <code className="mono mono-wrap hash-full">{backup.sha256}</code>
-                              <CopyButton text={backup.sha256} label="复制 SHA-256" successText="已复制 SHA-256" />
-                            </span>
-                          ) : (
-                            '缺少可比对的哈希'
-                          )}
-                        </Kv>
-                        <Kv label="文件大小">{formatBytes(backup.size)}</Kv>
-                        <Kv label="可用性">
-                          {backup.available ? '可读取、可下载' : '不可读取'}
-                        </Kv>
-                        <Kv label="校验结果">
-                          {backup.verified ? '一致（verified = true）' : backup.available ? '不一致（verified = false）' : '未通过 / 不可校验'}
-                        </Kv>
-                      </dl>
-                      {backup.available ? (
-                        <div className="subcard__actions">
-                          <Button icon={<DownloadOutlined />} loading={downloading} onClick={() => void handleDownload()}>
-                            下载本地归档文件
-                          </Button>
-                          <span className="subcard__hint">下载为 JSONL 归档快照，下载动作会记录审计日志。</span>
-                        </div>
-                      ) : (
-                        <Notice tone="warn" title="本地归档文件当前不可下载">
-                          {backup.note || '归档文件缺失或不可读'}。请检查归档目录与数据卷，必要时从备份恢复；不要仅依赖已可能删除的多维表格记录。
-                        </Notice>
-                      )}
-                      {backup.available && !backup.verified ? (
-                        <Notice tone="warn" title="校验未通过，请人工核对">
-                          文件存在但 SHA-256 与归档记录不一致。仍可下载文件用于人工核对，但在确认完整性前请勿将其视为可信归档。
-                        </Notice>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <div className="subcard subcard--empty">
-                      <span className="subcard__empty-icon" aria-hidden="true">
-                        <FolderOpenOutlined />
-                      </span>
-                      <div>
-                        <div className="subcard__empty-title">暂无本地备份信息</div>
-                        <p>
-                          {task.archiveStatus === 'retained'
-                            ? '任务仍在保留期内，归档扫描尚未执行，因此还没有本地归档文件。'
-                            : '未找到该任务的本地备份记录。若状态已标记为已归档，请检查归档卷与批次记录。'}
-                        </p>
+                        <p>任务可能仍在保留期，或归档在创建批次前失败。归档完成后会在这里显示批次标识与删除结果。</p>
                       </div>
                     </div>
                   )}
@@ -797,15 +578,9 @@ export function ArchiveDrawer({ archiveId, open, initialTask, onClose }: Archive
 
             <div className="drawer-foot">
               <span className="drawer-foot__note">
-                <LockOutlined aria-hidden="true" /> 只读存档 · 数据来自 EADAF 与本地归档卷
-                {backup?.sha256 ? <span className="drawer-foot__updated mono"> · {shortHash(backup.sha256, 12)}</span> : null}
+                <LockOutlined aria-hidden="true" /> 只读存档 · 数据来自 EADAF；归档仅删除多维表格记录，EADAF 长期保留
               </span>
               <div className="drawer-foot__actions">
-                {backup?.available ? (
-                  <Button icon={<DownloadOutlined />} loading={downloading} onClick={() => void handleDownload()}>
-                    下载归档文件
-                  </Button>
-                ) : null}
                 <Button type="primary" onClick={onClose}>
                   关闭
                 </Button>

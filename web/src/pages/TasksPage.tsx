@@ -10,6 +10,7 @@ import {
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  TableOutlined,
 } from '@ant-design/icons';
 import type { TaskCounts, TaskItem, TaskStatus } from '@shared/types';
 import { SOURCE_TYPE_LABELS, TASK_STATUS_LABELS } from '@shared/constants';
@@ -96,8 +97,12 @@ export function TasksPage() {
   const { data, error, loading, reload } = tasksState;
 
   const [searchInput, setSearchInput] = useState(search);
-  const [activeTask, setActiveTask] = useState<TaskItem | null>(null);
   const [lastCounts, setLastCounts] = useState<TaskCounts | null>(null);
+  const taskIdParam = searchParams.get('task') ?? '';
+  const activeTask = useMemo(
+    () => (taskIdParam ? data?.items.find((task) => task.id === taskIdParam) ?? null : null),
+    [taskIdParam, data],
+  );
 
   useEffect(() => {
     if (data?.counts) setLastCounts(data.counts);
@@ -136,6 +141,8 @@ export function TasksPage() {
   const pagination = data?.pagination;
   const items = data?.items ?? [];
   const groups = groupsState.data?.items ?? [];
+  const scopedGroup = groupId ? groups.find((group) => group.id === groupId) : undefined;
+  const bitableUrl = (scopedGroup?.bitableUrl || groups.find((group) => group.bitableUrl)?.bitableUrl || '').trim();
 
   const tabItems = useMemo(
     () => [
@@ -162,7 +169,9 @@ export function TasksPage() {
     updateParams({ groupId: null, search: null, page: null });
   };
 
-  const openTask = (task: TaskItem) => setActiveTask(task);
+  // 任务详情抽屉与 URL 同步：/tasks?task=<id> 可直接分享，打开后自动加载该任务并展开抽屉。
+  const openTask = (task: TaskItem) => updateParams({ task: task.id });
+  const closeTask = () => updateParams({ task: null }, { replace: true });
 
   const columns: TableColumnsType<TaskItem> = [
     {
@@ -303,9 +312,16 @@ export function TasksPage() {
         ) : undefined
       }
       actions={
-        <Button icon={<ReloadOutlined spin={loading && Boolean(data)} />} onClick={reload} disabled={loading}>
-          {loading && data ? '刷新中…' : '刷新'}
-        </Button>
+        <>
+          {bitableUrl ? (
+            <Button icon={<TableOutlined />} href={bitableUrl} target="_blank" rel="noopener noreferrer">
+              打开多维表格
+            </Button>
+          ) : null}
+          <Button icon={<ReloadOutlined spin={loading && Boolean(data)} />} onClick={reload} disabled={loading}>
+            {loading && data ? '刷新中…' : '刷新'}
+          </Button>
+        </>
       }
     />
   );
@@ -528,10 +544,10 @@ export function TasksPage() {
       )}
 
       <TaskDrawer
-        taskId={activeTask?.id ?? null}
+        taskId={taskIdParam || null}
         initialTask={activeTask}
-        open={Boolean(activeTask)}
-        onClose={() => setActiveTask(null)}
+        open={Boolean(taskIdParam)}
+        onClose={closeTask}
       />
     </div>
   );

@@ -2018,7 +2018,7 @@ export function ConfigPage() {
                       <span className="rule-row__baseline">需求基线 30 天</span>
                     </div>
                     <p>
-                      已完成任务在多维表格中保留 N 天；到期后先备份到本地并校验 SHA-256，确认无误再删除多维表格记录。保留期从任务完成时间起算。
+                      已完成任务在多维表格中保留 N 天（保留期从完成时间起算）；到期后调度器直接从多维表格删除该任务记录。EADAF 长期保留全部任务，不写本地备份、不做 SHA-256 校验。
                     </p>
                     <div className="rule-row__fixed">
                       <HistoryOutlined aria-hidden="true" /> 扫描节奏：{archiveScheduleLabel} · {form.timezone || 'Asia/Shanghai'}

@@ -47,13 +47,6 @@ const SYSTEM_NAV: NavItem[] = [
 
 type HealthState = 'checking' | 'online' | 'degraded' | 'offline';
 
-const HEALTH_LABEL: Record<HealthState, string> = {
-  checking: '检测中',
-  online: '已连接',
-  degraded: '服务异常',
-  offline: '服务不可达',
-};
-
 function crumbsFor(pathname: string): { section: string; title: string } {
   if (pathname === '/' || pathname === '') return { section: '工作台', title: '总览' };
   if (pathname === '/groups') return { section: '工作台', title: '项目群组' };
@@ -69,11 +62,9 @@ function crumbsFor(pathname: string): { section: string; title: string } {
 function SidebarContent({
   onNavigate,
   pendingConfig,
-  health,
 }: {
   onNavigate?: () => void;
   pendingConfig: boolean;
-  health: HealthState;
 }) {
   const { user, meta } = useAuth();
   const shownName = userDisplayName(user);
@@ -116,13 +107,6 @@ function SidebarContent({
       </nav>
 
       <div className="sidebar__spacer" />
-
-      <div className="side-status" aria-label={`服务状态：${HEALTH_LABEL[health]}`}>
-        <div className="side-status__head">
-          <span className={`status-dot status-dot--${health}`} aria-hidden="true" />
-          <span className={`side-status__state side-status__state--${health}`}>{HEALTH_LABEL[health]}</span>
-        </div>
-      </div>
 
       <div className="side-admin">
         <Avatar name={shownName} size={36} />
@@ -230,7 +214,7 @@ export function AppShell() {
       </a>
 
       <aside className="app-sidebar" aria-label="侧边导航">
-        <SidebarContent pendingConfig={pendingConfig} health={health} />
+        <SidebarContent pendingConfig={pendingConfig} />
       </aside>
 
       <div className="app-main">
@@ -286,7 +270,7 @@ export function AppShell() {
         styles={{ body: { padding: 0, background: '#081120' }, section: { background: '#081120' } }}
         aria-label="导航菜单"
       >
-        <SidebarContent onNavigate={() => setMobileOpen(false)} pendingConfig={pendingConfig} health={health} />
+        <SidebarContent onNavigate={() => setMobileOpen(false)} pendingConfig={pendingConfig} />
       </Drawer>
 
       <ConfirmModal

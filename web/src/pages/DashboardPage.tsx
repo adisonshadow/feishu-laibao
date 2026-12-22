@@ -554,7 +554,7 @@ export function DashboardPage() {
           value={data.stats.archivedTasks}
           icon={<HistoryOutlined />}
           tone="mint"
-          hint={`保留期中 ${data.stats.retainedTasks} 条 · 本地已归档`}
+          hint={`保留期中 ${data.stats.retainedTasks} 条 · 已从表格删除`}
           to="/archives?status=archived"
           ariaLabel={`已归档任务 ${data.stats.archivedTasks} 个，点击查看`}
         />
@@ -732,7 +732,7 @@ export function DashboardPage() {
                 variant="archives"
                 compact
                 title="还没有完成的归档记录"
-                description="任务完成后会进入保留期，到期后先备份本地并校验 SHA-256，再删除多维表格记录。完成后可在这里快速回看。"
+                description="任务完成后在 EADAF 长期保留；多维表格只保留 30 天，到期后调度器直接删除其中的已完成记录。完成后可在这里快速回看。"
                 actions={
                   <Link to="/archives" className="btn btn--soft btn--sm">
                     打开历史存档 <ArrowRightOutlined aria-hidden="true" />

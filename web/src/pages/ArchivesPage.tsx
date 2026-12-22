@@ -13,7 +13,6 @@ import {
   HistoryOutlined,
   InfoCircleOutlined,
   ReloadOutlined,
-  SafetyCertificateOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import type { ArchiveStatus, ArchiveSummary, TaskItem } from '@shared/types';
@@ -62,7 +61,7 @@ const EMPTY_SUMMARY: ArchiveSummary = { all: 0, retained: 0, archived: 0, failed
 const STATUS_LABELS: Record<'all' | 'retained' | 'archived' | 'failed', string> = {
   all: '全部完成',
   retained: '保留期中',
-  archived: '本地已归档',
+  archived: '已归档',
   failed: '归档失败',
 };
 
@@ -111,14 +110,14 @@ function ArchiveStateCell({ task }: { task: TaskItem }) {
         <ArchiveStatusBadge status={task.archiveStatus} size="sm" />
         {retained ? (
           <span className={cn('archive-state__hint', due ? 'tone-amber' : 'tone-sky')}>
-            {due ? '已到期 · 待归档' : `剩余 ${task.daysRemaining ?? '—'} 天`}
+            {due ? '已到期 · 待删除表格记录' : `剩余 ${task.daysRemaining ?? '—'} 天`}
           </span>
         ) : archived ? (
           <span className="archive-state__hint tone-mint">
-            归档 {formatCompactDateTime(task.archivedAt)}
+            已从多维表格删除 {formatCompactDateTime(task.archivedAt)}
           </span>
         ) : failed ? (
-          <span className="archive-state__hint tone-coral">归档未完成 · 需排查</span>
+          <span className="archive-state__hint tone-coral">删除失败 · 待重试</span>
         ) : (
           <span className="archive-state__hint">尚未进入归档</span>
         )}
@@ -135,7 +134,7 @@ function ArchiveStateCell({ task }: { task: TaskItem }) {
           <span style={{ width: `${percent}%` }} />
         </div>
       ) : null}
-      {failed ? <span className="archive-state__error">请打开详情查看归档批次错误</span> : null}
+      {failed ? <span className="archive-state__error">请打开详情查看删除失败原因</span> : null}
     </div>
   );
 }
@@ -267,7 +266,7 @@ export function ArchivesPage() {
     () => [
       { key: 'all', label: '全部完成', count: summary.all },
       { key: 'retained', label: '保留期中', count: summary.retained },
-      { key: 'archived', label: '本地已归档', count: summary.archived },
+      { key: 'archived', label: '已归档', count: summary.archived },
       { key: 'failed', label: '归档失败', count: summary.failed, tone: summary.failed > 0 ? ('coral' as const) : undefined },
     ],
     [summary],
@@ -443,7 +442,7 @@ export function ArchivesPage() {
     <PageHeader
       eyebrow="ARCHIVES · 30-DAY RETENTION"
       title="历史任务存档"
-      description="已完成任务在多维表格保留一段时间后，先备份到本地并校验 SHA-256，再删除多维表格记录。这里保留了完整的归档快照、批次与本地备份状态，可检索、可导出、可下载。"
+      description="来报（EADAF）长期保存全部任务；已完成任务只在多维表格中保留 30 天，到期后由调度器直接删除多维表格里的任务记录。这里可按状态、项目群、完成日期检索并导出 CSV。"
       meta={
         data ? (
           <>
@@ -451,7 +450,7 @@ export function ArchivesPage() {
               <HistoryOutlined aria-hidden="true" /> 共 {summary.all} 条完成记录
             </span>
             <span className="head-meta head-meta--muted">保留期中 {summary.retained}</span>
-            <span className="head-meta head-meta--muted">本地已归档 {summary.archived}</span>
+            <span className="head-meta head-meta--muted">已从表格删除 {summary.archived}</span>
             {summary.failed > 0 ? <span className="head-meta tone-coral">归档失败 {summary.failed}</span> : null}
           </>
         ) : undefined
@@ -532,7 +531,7 @@ export function ArchivesPage() {
         <EmptyState
           variant="archives"
           title="还没有完成的任务存档"
-          description={`任务完成后会进入 ${retentionDays} 天保留期；到期后先备份本地并校验 SHA-256，再删除多维表格记录。完成后可在这里检索、查看归档批次与下载本地备份。`}
+          description={`来报（EADAF）长期保存全部任务；任务完成后，多维表格中再保留 ${retentionDays} 天，到期后调度器会直接删除多维表格里的任务记录。完成后可在这里检索、查看归档批次与导出 CSV。`}
           actions={
             <>
               <Link to="/tasks" className="btn btn--primary btn--sm">
@@ -558,7 +557,7 @@ export function ArchivesPage() {
               →
             </span>
             <span className="empty-lifecycle__step">
-              <SafetyCertificateOutlined aria-hidden="true" /> 本地备份校验后删除
+              <HistoryOutlined aria-hidden="true" /> 到期直接删表格记录 · EADAF 长期保留
             </span>
           </div>
         </EmptyState>
@@ -571,7 +570,7 @@ export function ArchivesPage() {
         title={`「${STATUS_LABELS[statusKey]}」下暂无记录`}
         description={
           statusKey === 'failed'
-            ? '当前筛选范围内没有归档失败的记录，说明归档流程运行正常。可以查看全部完成记录或保留期中的任务。'
+            ? '当前筛选范围内没有多维表格删除失败的记录，说明归档流程运行正常。可以查看全部完成记录或保留期中的任务。'
             : `当前筛选范围内「${STATUS_LABELS[statusKey]}」的任务为空。切换其他状态，或清除筛选查看全部完成记录。`
         }
         actions={
@@ -618,10 +617,10 @@ export function ArchivesPage() {
               ARCHIVE PLAYBOOK · 30 天归档策略
             </div>
             <h2 id="archive-policy-title">
-              完成 → 保留 <span className="archive-policy__accent">{retentionDays}</span> 天 → 先备份校验，再删除
+              完成 → 多维表格保留 <span className="archive-policy__accent">{retentionDays}</span> 天 → 到期直接删除
             </h2>
             <p>
-              已完成任务在多维表格中保留 {retentionDays} 天（需求基线 30 天，可在配置中心调整）；到期后由归档任务冻结快照、写入本地文件并校验 SHA-256，确认无误后才删除多维表格记录。本地归档与 EADAF 索引长期保留。
+              来报（EADAF）长期保存所有任务；已完成任务只会在多维表格中保留 {retentionDays} 天（需求基线 30 天，可在配置中心调整）。到期后调度器直接从多维表格删除该任务记录，不做本地备份文件、不做 SHA-256 校验；EADAF 中的任务记录不受影响，可长期检索。
             </p>
             <div className="archive-policy__chips">
               <span className="policy-chip">
@@ -631,7 +630,7 @@ export function ArchivesPage() {
                 <ClockCircleOutlined aria-hidden="true" /> {archiveScheduleLabel} · 阶段二启用
               </span>
               <span className={cn('policy-chip', !archiveEnabled && 'policy-chip--warn')}>
-                <SafetyCertificateOutlined aria-hidden="true" /> 自动归档{archiveEnabled ? '已启用' : '已停用'}
+                <HistoryOutlined aria-hidden="true" /> 自动删表格记录{archiveEnabled ? '已启用' : '已停用'}
               </span>
             </div>
           </div>
@@ -651,22 +650,22 @@ export function ArchivesPage() {
           <li className="policy-step">
             <span className="policy-step__num">01</span>
             <div>
-              <strong>多维表格保留 {retentionDays} 天</strong>
-              <span>从完成时间起算，期间记录可编辑、可追溯；不提前删除。</span>
+              <strong>任务完成 · EADAF 长期保留</strong>
+              <span>完成说明、负责人、来源与进度等记录永久保存在来报（EADAF）。</span>
             </div>
           </li>
           <li className="policy-step">
             <span className="policy-step__num">02</span>
             <div>
-              <strong>备份本地并校验 SHA-256</strong>
-              <span>冻结快照 → 写 JSONL + manifest → 校验哈希 → 记录归档批次。</span>
+              <strong>多维表格保留 {retentionDays} 天</strong>
+              <span>从完成时间起算，期间记录可编辑、可追溯；不提前删除。</span>
             </div>
           </li>
           <li className="policy-step">
             <span className="policy-step__num">03</span>
             <div>
-              <strong>校验通过后删除原记录</strong>
-              <span>逐条记录删除结果；失败项保留并告警，不丢数据。</span>
+              <strong>到期直接删除多维表格记录</strong>
+              <span>调度器直接删除表格里的任务记录，仅记录删除批次与时间；失败项在下次扫描重试，EADAF 任务不受影响。</span>
             </div>
           </li>
         </ol>
@@ -678,7 +677,7 @@ export function ArchivesPage() {
           value={summary.all}
           icon={<CheckCircleOutlined />}
           tone="primary"
-          hint={hasBaseFilter ? '当前筛选范围内的已完成任务' : '所有已完成任务（含保留期与已归档）'}
+          hint={hasBaseFilter ? '当前筛选范围内的已完成任务' : '所有已完成任务（EADAF 长期保留）'}
           ariaLabel={`全部完成 ${summary.all} 条`}
         />
         <StatCard
@@ -688,7 +687,7 @@ export function ArchivesPage() {
           tone="sky"
           hint={
             summary.dueForArchive > 0 ? (
-              <span className="tone-amber">其中 {summary.dueForArchive} 条已到期待归档</span>
+                <span className="tone-amber">其中 {summary.dueForArchive} 条已到期待删除表格记录</span>
             ) : summary.retained > 0 ? (
               '暂无到期记录 · 全部在保留期内'
             ) : (
@@ -698,19 +697,19 @@ export function ArchivesPage() {
           ariaLabel={`保留期中 ${summary.retained} 条，其中 ${summary.dueForArchive} 条已到期待归档`}
         />
         <StatCard
-          label="本地已归档"
+          label="已归档"
           value={summary.archived}
           icon={<HistoryOutlined />}
           tone="mint"
-          hint={summary.archived > 0 ? '已生成本地备份、校验并删除原记录' : '归档扫描完成后会出现在这里'}
-          ariaLabel={`本地已归档 ${summary.archived} 条`}
+          hint={summary.archived > 0 ? '已从多维表格删除记录 · EADAF 任务保留' : '归档扫描完成后会出现在这里'}
+          ariaLabel={`已归档 ${summary.archived} 条`}
         />
         <StatCard
           label="归档失败"
           value={summary.failed}
           icon={<ExclamationCircleOutlined />}
           tone={summary.failed > 0 ? 'coral' : 'mint'}
-          hint={summary.failed > 0 ? '请打开记录查看批次错误并排查' : '暂无归档失败记录'}
+          hint={summary.failed > 0 ? '多维表格记录删除失败 · 下次扫描重试' : '暂无归档失败记录'}
           ariaLabel={`归档失败 ${summary.failed} 条`}
         />
       </div>
@@ -725,7 +724,7 @@ export function ArchivesPage() {
             </Button>
           }
         >
-          归档失败的任务尚未完成本地归档与多维表格删除。请打开记录查看归档批次错误，并关注下一次归档扫描；在问题解决前请保留原多维表格记录。
+          归档失败表示多维表格记录未能删除，EADAF 中任务仍完整保留；请打开记录查看批次错误，下一次归档扫描会自动重试。
         </Notice>
       ) : null}
 
@@ -744,7 +743,7 @@ export function ArchivesPage() {
             </Button>
           }
         >
-          到期任务会在下一次扫描（{archiveScheduleLabel}）时先备份本地并校验 SHA-256，确认无误后再删除多维表格记录。当前原记录仍在多维表格中。
+          到期任务会在下一次扫描（{archiveScheduleLabel}）时直接从多维表格删除任务记录；EADAF 任务不受影响。当前记录仍在多维表格中。
         </Notice>
       ) : null}
 
@@ -896,7 +895,7 @@ export function ArchivesPage() {
               {pagination
                 ? `第 ${pagination.page} / ${pagination.totalPages || 1} 页 · 共 ${pagination.total} 条完成记录 · 每页 ${pagination.pageSize} 条`
                 : ''}
-              <span className="pagination-bar__note"> · 点击任意一行查看归档详情与本地备份</span>
+              <span className="pagination-bar__note"> · 点击任意一行查看归档详情</span>
             </div>
             <Pagination
               current={pagination?.page ?? page}
@@ -917,7 +916,7 @@ export function ArchivesPage() {
           </div>
           <div className="list-footnote">
             <InfoCircleOutlined aria-hidden="true" />
-            「导出 CSV」使用当前状态、群组、搜索、完成日期与排序条件（不含分页，最多 5000 条）；导出与归档文件下载都会记录审计日志。
+            「导出 CSV」使用当前状态、群组、搜索、完成日期与排序条件（不含分页，最多 5000 条）；导出会记录审计日志。EADAF 长期保留全部任务，归档只删除多维表格中的已完成记录。
           </div>
         </>
       )}

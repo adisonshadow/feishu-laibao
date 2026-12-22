@@ -31,7 +31,7 @@ const VALUE_POINTS = [
     icon: <ClockCircleOutlined />,
     index: '03',
     title: '30 天 → 归档',
-    text: '完成记录先备份本地并校验 SHA-256，确认无误后再删除多维表格记录。',
+    text: '完成记录在 EADAF 长期保留；多维表格只保留 30 天，到期后直接删除其中的已完成记录。',
   },
 ];
 

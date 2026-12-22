@@ -27,7 +27,7 @@ import {
   Sk,
   TaskStatusBadge,
 } from '@/components/ui';
-import { formatBytes, formatDateTime, formatFullDate, formatRelative } from '@/utils/time';
+import { formatDateTime, formatFullDate, formatRelative } from '@/utils/time';
 
 interface TaskDrawerProps {
   taskId: string | null;
@@ -90,7 +90,7 @@ export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerPro
     enabled: open && Boolean(taskId),
   });
   const task = data?.task ?? initialTask ?? null;
-  const localBackup = data?.localBackup ?? null;
+  const shareUrl = task ? `${window.location.origin}/tasks?task=${encodeURIComponent(task.id)}` : '';
 
   return (
     <Drawer
@@ -131,9 +131,18 @@ export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerPro
                 <span className="eyebrow__mark" aria-hidden="true" />
                 TASK · {task.taskNo}
               </span>
-              <button type="button" className="drawer-close" aria-label="关闭任务详情" onClick={onClose}>
-                <CloseOutlined />
-              </button>
+              <div className="drawer-hero__tools">
+                <CopyButton
+                  text={shareUrl}
+                  label="复制任务链接"
+                  successText="已复制任务链接"
+                  showLabel
+                  className="copy-btn--onDark"
+                />
+                <button type="button" className="drawer-close" aria-label="关闭任务详情" onClick={onClose}>
+                  <CloseOutlined />
+                </button>
+              </div>
             </div>
             <h2 className="drawer-hero__title">{task.title}</h2>
             <div className="drawer-hero__meta">
@@ -176,7 +185,7 @@ export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerPro
                 }
               >
                 {describeError(error)}
-                {!data ? ' 当前展示列表中的任务摘要，归档与备份信息可能不完整。' : ''}
+                {!data ? ' 当前展示列表中的任务摘要，归档信息可能不完整。' : ''}
               </Notice>
             ) : null}
 
@@ -330,37 +339,17 @@ export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerPro
                     '—'
                   )}
                 </Kv>
-                {task.archiveFilePath ? (
-                  <Kv label="归档文件路径" wide mono>
-                    <code className="mono mono-wrap">{task.archiveFilePath}</code>
-                  </Kv>
-                ) : null}
               </dl>
-
-              {localBackup ? (
-                <div className="backup-mini">
-                  <div className="backup-mini__row">
-                    <Badge tone={localBackup.available ? 'mint' : 'coral'} dot size="sm">
-                      {localBackup.available ? '本地备份可用' : '本地备份不可用'}
-                    </Badge>
-                    <Badge tone={localBackup.verified ? 'mint' : 'amber'} size="sm">
-                      {localBackup.verified ? 'SHA-256 校验通过' : '校验未通过或未知'}
-                    </Badge>
-                    <span className="backup-mini__size">{formatBytes(localBackup.size)}</span>
-                  </div>
-                  <p className="backup-mini__note">{localBackup.note || '暂无备份说明。'}</p>
-                </div>
-              ) : null}
 
               {task.status !== 'done' ? (
                 <p className="detail-empty">
-                  任务完成后进入保留期；保留期到期后先备份到本地并校验 SHA-256，确认无误再删除多维表格记录。
+                  任务完成后，多维表格中会继续保留一段时间（默认 30 天）；到期后调度器直接从多维表格删除该任务记录，EADAF 中的任务记录长期保留。
                 </p>
               ) : null}
 
               {task.status === 'done' ? (
                 <Link className="text-link detail-inline-link" to={`/archives?search=${encodeURIComponent(task.taskNo)}`} onClick={onClose}>
-                  在历史存档中查看完整归档信息与下载
+                  在历史存档中查看完整归档信息
                   <ArrowRightOutlined aria-hidden="true" />
                 </Link>
               ) : null}

@@ -1701,6 +1701,17 @@
   gap: 12px;
   margin-bottom: 13px;
 }
+.drawer-hero__tools {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+.drawer-hero__tools .copy-btn--onDark {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(225, 235, 250, 0.82);
+}
 .drawer-hero__top .eyebrow {
   margin-bottom: 0;
 }

@@ -77,7 +77,7 @@ const SCHEDULE_FALLBACK: Record<string, { title: string; cadence: string; descri
   archive_completed: {
     title: '30 天归档',
     cadence: '每日 03:00 扫描',
-    description: '已完成任务在多维表格保留 30 天；到期后先备份本地并校验，再删除多维表格记录。',
+    description: '已完成任务在多维表格保留 30 天；到期后直接从多维表格删除记录（EADAF 长期保留任务，不写本地备份、不做 SHA-256 校验）。',
   },
   bitable_sync: {
     title: '多维表格同步',
@@ -420,9 +420,6 @@ export function AutomationPage() {
               <Badge tone={meta.tone} size="sm">
                 {meta.label}
               </Badge>
-              <Badge tone={batch.fileExists ? 'mint' : 'coral'} dot size="sm">
-                {batch.fileExists ? '文件存在' : '文件缺失'}
-              </Badge>
               {batch.deleteFailedCount > 0 ? (
                 <Badge tone="coral" size="sm">
                   删除失败 {batch.deleteFailedCount}
@@ -444,27 +441,6 @@ export function AutomationPage() {
             {batch.groupName || '全部群组'}
           </span>
           <div className="tt-sub">{batch.scope === 'all' ? '全量范围' : batch.scope || '—'}</div>
-        </div>
-      ),
-    },
-    {
-      title: '归档文件 / SHA-256',
-      key: 'file',
-      width: 182,
-      render: (_, batch) => (
-        <div className="batch-file">
-          <div className="batch-file__name mono" title={batch.fileName}>
-            {batch.fileName ? truncateMiddle(batch.fileName, 28) : '—'}
-          </div>
-          <div className="batch-file__hash">
-            <code className="mono" title={batch.fileSha256}>
-              {shortHash(batch.fileSha256, 14)}
-            </code>
-            {batch.fileSha256 ? (
-              <CopyButton text={batch.fileSha256} label="复制 SHA-256" successText="已复制 SHA-256" />
-            ) : null}
-            <span className="batch-file__size">{formatBytes(batch.fileSize)}</span>
-          </div>
         </div>
       ),
     },
@@ -577,7 +553,7 @@ export function AutomationPage() {
           value={stats.archivedTasks}
           icon={<HistoryOutlined />}
           tone="mint"
-          hint="完成本地归档并删除原记录的任务"
+          hint="已从多维表格删除记录、EADAF 仍保留的任务"
           ariaLabel={`已归档任务 ${stats.archivedTasks} 个`}
         />
         <StatCard
@@ -648,7 +624,7 @@ export function AutomationPage() {
 
       <Panel
         title="归档批次"
-        subtitle={`共 ${batches.length} 个批次 · 归档文件是否存在、SHA-256 短显、任务数与删除结果`}
+        subtitle={`共 ${batches.length} 个批次 · 任务数与多维表格删除结果（EADAF 长期保留全部任务）`}
         extra={
           <Link to="/archives?status=archived" className="panel-link">
             查看已归档任务 <ArrowRightOutlined aria-hidden="true" />
@@ -676,7 +652,7 @@ export function AutomationPage() {
             variant="archives"
             compact
             title="尚无归档批次"
-            description="当已完成任务满保留期并执行归档后，批次会记录在这里：文件名、SHA-256、文件是否存在、任务数与删除结果。归档失败也会保留错误信息。"
+            description="当已完成任务满保留期并执行归档后，调度器直接从多维表格删除记录，批次会记录任务数、删除结果与时间；EADAF 任务长期保留，不生成本地备份或 SHA-256。删除失败也会保留错误信息。"
             actions={
               <Link to="/archives" className="btn btn--soft btn--sm">
                 查看历史存档 <ArrowRightOutlined aria-hidden="true" />

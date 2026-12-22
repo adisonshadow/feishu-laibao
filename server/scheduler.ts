@@ -1,6 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import dayjs from 'dayjs';
 import { TASK_STATUS_LABELS } from '../shared/constants';
 import { getEadafClient, type EadafRow } from './eadaf';
@@ -11,7 +9,6 @@ import { createDeepSeekChat } from './deepseek';
 import { logger, safeError } from './logger';
 import { formatLocalDateTime, startOfWeekIso, addDaysIso, nowIso } from './time';
 import { deleteBitableTaskRecord } from './bitable';
-import { sha256Hex } from './crypto';
 
 /**
  * 阶段二调度器：到期提醒 / 每周简报 / 30 天归档。
@@ -563,66 +560,15 @@ export async function runWeeklyBriefJob(params: { triggeredBy?: string; now?: Da
 }
 
 // ---------------------------------------------------------------------------
-// 30 天归档
+// 30 天归档：直接删除多维表格中的已完成任务记录（EADAF 长期保留全部任务）
 // ---------------------------------------------------------------------------
 
-interface ArchiveSnapshotTask {
-  id: string;
-  taskNo: string;
-  title: string;
-  description: string;
-  groupId: string;
-  chatId: string;
-  ownerOpenId: string;
-  ownerName: string;
-  status: string;
-  priority: string;
-  startAt: string | null;
-  dueAt: string | null;
-  completedAt: string | null;
-  progress: number;
-  sourceType: string;
-  sourceRef: string;
-  sourceExcerpt: string;
-  resultNote: string;
-  bitableRecordId: string;
-  archiveStatus: string;
-  tagsJson: unknown;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-function taskSnapshot(row: EadafRow): ArchiveSnapshotTask {
-  return {
-    id: asString(row.id),
-    taskNo: asString(row.taskNo),
-    title: asString(row.title),
-    description: asString(row.description),
-    groupId: asString(row.groupId),
-    chatId: asString(row.chatId),
-    ownerOpenId: asString(row.ownerOpenId),
-    ownerName: asString(row.ownerName),
-    status: asString(row.status),
-    priority: asString(row.priority),
-    startAt: row.startAt ? new Date(asString(row.startAt)).toISOString() : null,
-    dueAt: row.dueAt ? new Date(asString(row.dueAt)).toISOString() : null,
-    completedAt: row.completedAt ? new Date(asString(row.completedAt)).toISOString() : null,
-    progress: Number(row.progress || 0),
-    sourceType: asString(row.sourceType),
-    sourceRef: asString(row.sourceRef),
-    sourceExcerpt: asString(row.sourceExcerpt),
-    resultNote: asString(row.resultNote),
-    bitableRecordId: asString(row.bitableRecordId),
-    archiveStatus: asString(row.archiveStatus),
-    tagsJson: row.tagsJson || null,
-    createdAt: row.created_at ? new Date(asString(row.created_at)).toISOString() : null,
-    updatedAt: row.updated_at ? new Date(asString(row.updated_at)).toISOString() : null,
-  };
-}
-
 /**
- * 归档：完成时间 + 保留天数已到的 done 任务 → 写本地 JSONL（含逐条 recordSha256）→ 校验 → 删 Bitable 记录 → 更新批次与任务。
- * 没有到期任务时不产生批次/运行记录。force=true 时忽略 archiveEnabled（手动触发）。
+ * 语义（与用户确认）：
+ * - EADAF（来报）保存所有任务，长期保留，不删除；
+ * - 群绑定的多维表格只保留未完成任务 + 最近 N 天（默认 30 天，可配置）内完成的任务；
+ * - 到期后调度器直接删除多维表格里的任务记录，不写本地文件、不做 SHA-256 校验；
+ * - EADAF 任务只把 archiveStatus 标为 archived（记录删除时间与批次），删除失败的标为 archive_failed 待重试。
  */
 export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; force?: boolean } = {}): Promise<ArchiveRunSummary> {
   const now = params.now || new Date();
@@ -644,15 +590,15 @@ export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; 
     return completedMs + retentionDays * 86_400_000 <= now.getTime();
   });
   if (!eligible.length) return summary;
+
   let token = '';
   if (config) {
     try {
       token = await issueToken(config);
     } catch (error) {
-      logger.warn('归档：获取飞书 token 失败，将无法删除 Bitable 记录', { error: safeError(error) });
+      logger.warn('归档：获取飞书 token 失败，将无法删除多维表格记录', { error: safeError(error) });
     }
   }
-  const env = readEnv();
   const byGroup = new Map<string, EadafRow[]>();
   for (const row of eligible) {
     const gid = asString(row.groupId) || 'unknown';
@@ -660,7 +606,6 @@ export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; 
   }
   const groups = await eadaf.findAll('groupFind');
   const groupById = new Map(groups.map((g) => [asString(g.id), g]));
-  const botName = config?.botName || config?.feishu.botName || '来报';
   summary.groups = byGroup.size;
 
   for (const [groupId, groupRows] of byGroup) {
@@ -672,138 +617,82 @@ export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; 
     let batchKey = `ARCHIVE-${stamp}-${groupId.slice(0, 6)}`;
     const existingBatch = await eadaf.findOne('archiveBatchFind', { batchKey }).catch(() => null);
     if (existingBatch) batchKey = `${batchKey}-${crypto.randomBytes(2).toString('hex')}`;
-    const monthDir = formatLocalDateTime(now.toISOString(), tz, 'YYYY/MM');
-    const relDir = monthDir;
-    const fileName = `archive-${batchKey}.jsonl`;
-    const relativeFilePath = `${relDir}/${fileName}`;
-    const absDir = path.join(env.archiveDir, relDir);
-    const absPath = path.join(absDir, fileName);
-    let jobKey = `archive_completed:${batchKey}`;
+    const appToken = asString(group?.bitableAppToken);
+    const tableId = asString(group?.bitableTaskTableId);
+    const canDelete = Boolean(token && appToken && tableId);
+    let deletedBitableCount = 0;
+    let deleteFailedCount = 0;
+    const failedTaskIds = new Set<string>();
+
+    // 直接删除多维表格中的任务记录；删除不存在（1254043）视为已删除。
+    for (const row of groupRows) {
+      const recordId = asString(row.bitableRecordId);
+      if (!recordId) continue; // 从未同步到多维表格：无需删除，直接归档
+      if (!canDelete) {
+        deleteFailedCount += 1;
+        failedTaskIds.add(asString(row.id));
+        continue;
+      }
+      const result = await deleteBitableTaskRecord({
+        domain: normalizeFeishuDomain(config?.feishu.domain || 'https://open.feishu.cn'),
+        token,
+        appToken,
+        tableId,
+        recordId,
+      });
+      if (result.deleted) {
+        deletedBitableCount += 1;
+      } else {
+        deleteFailedCount += 1;
+        failedTaskIds.add(asString(row.id));
+        logger.warn('归档删除多维表格记录失败', { taskNo: asString(row.taskNo), recordId, error: result.error });
+      }
+    }
+    const finishedAt = nowIso();
+    const errorMessage = deleteFailedCount ? `${deleteFailedCount} 条多维表格记录删除失败，任务标记为归档失败待重试` : '';
+
+    let batch: EadafRow;
     try {
-      fs.mkdirSync(absDir, { recursive: true });
-      const snapshots = groupRows.map(taskSnapshot);
-      const lines: string[] = [];
-      const manifestTasks: Array<Record<string, unknown>> = [];
-      for (const snap of snapshots) {
-        const recordSha256 = sha256Hex(JSON.stringify(snap));
-        lines.push(JSON.stringify({ ...snap, recordSha256 }));
-        manifestTasks.push({ id: snap.id, taskNo: snap.taskNo, title: snap.title, completedAt: snap.completedAt, recordSha256 });
-      }
-      const content = `${lines.join('\n')}\n`;
-      const tmpPath = `${absPath}.tmp`;
-      const fd = fs.openSync(tmpPath, 'w');
-      try {
-        fs.writeFileSync(fd, content, 'utf8');
-        fs.fsyncSync(fd);
-      } finally {
-        fs.closeSync(fd);
-      }
-      fs.renameSync(tmpPath, absPath);
-      const written = fs.readFileSync(absPath);
-      const fileSha256 = sha256Hex(written);
-      const expectedSha = sha256Hex(Buffer.from(content, 'utf8'));
-      if (fileSha256 !== expectedSha) throw new Error('归档文件写入校验失败（SHA-256 不一致）');
-      const fileSize = written.length;
-      const manifest = {
-        batchKey,
-        generatedAt: nowIso(),
-        groupId,
-        chatId,
-        groupName,
-        algorithm: 'sha256',
-        sha256: fileSha256,
-        taskCount: snapshots.length,
-        fileCount: 1,
-        files: [{ path: relativeFilePath, sha256: fileSha256, count: snapshots.length, tasks: manifestTasks }],
-      };
-
-      // 删除多维表格记录（若群绑定不存在或无 recordId，则无需删除）。
-      const appToken = asString(group?.bitableAppToken);
-      const tableId = asString(group?.bitableTaskTableId);
-      const canDelete = Boolean(token && appToken && tableId);
-      let deletedBitableCount = 0;
-      let deleteFailedCount = 0;
-      const failedTaskIds = new Set<string>();
-      const deletedTaskIds = new Set<string>();
-      for (const row of groupRows) {
-        const recordId = asString(row.bitableRecordId);
-        if (!recordId) continue;
-        if (!canDelete) {
-          deleteFailedCount += 1;
-          failedTaskIds.add(asString(row.id));
-          continue;
-        }
-        const result = await deleteBitableTaskRecord({ domain: normalizeFeishuDomain(config!.feishu.domain), token, appToken, tableId, recordId });
-        if (result.deleted) {
-          deletedBitableCount += 1;
-          deletedTaskIds.add(asString(row.id));
-        } else {
-          deleteFailedCount += 1;
-          failedTaskIds.add(asString(row.id));
-          logger.warn('归档删除多维表格记录失败', { taskNo: asString(row.taskNo), recordId, error: result.error });
-        }
-      }
-
-      const finishedAt = nowIso();
-      const batch = await eadaf.insert('archiveBatchInsert', {
+      batch = await eadaf.insert('archiveBatchInsert', {
         batchKey,
         status: 'completed',
         scope: 'group',
         chatId,
         groupName,
-        taskCount: snapshots.length,
-        fileCount: 1,
-        fileName,
-        filePath: relativeFilePath,
-        fileSha256,
-        fileSize,
-        manifestJson: manifest,
+        taskCount: groupRows.length,
+        fileCount: 0,
+        fileName: '',
+        filePath: '',
+        fileSha256: '',
+        fileSize: 0,
+        manifestJson: {
+          batchKey,
+          groupId,
+          groupName,
+          generatedAt: finishedAt,
+          taskCount: groupRows.length,
+          deletedBitableCount,
+          deleteFailedCount,
+          tasks: groupRows.map((row) => ({
+            id: asString(row.id),
+            taskNo: asString(row.taskNo),
+            title: asString(row.title),
+            bitableRecordId: asString(row.bitableRecordId),
+          })),
+        },
         deletedBitableCount,
         deleteFailedCount,
-        errorMessage: deleteFailedCount ? `${deleteFailedCount} 条 Bitable 记录删除失败，任务标记为归档失败待重试` : '',
+        errorMessage,
         startedAt,
         finishedAt,
         triggeredBy,
         createdBy: triggeredBy === 'manual' ? 'admin' : 'scheduler',
       });
-      const batchId = asString(batch.id);
-      let archivedCount = 0;
-      for (const row of groupRows) {
-        const taskId = asString(row.id);
-        const failed = failedTaskIds.has(taskId);
-        await eadaf.update('taskUpdate', taskId, {
-          archiveStatus: failed ? 'archive_failed' : 'archived',
-          archiveBatchId: batchKey,
-          archivedAt: finishedAt,
-          archiveFilePath: relativeFilePath,
-          archiveSha256: fileSha256,
-          updatedBy: triggeredBy === 'manual' ? 'admin' : 'scheduler',
-          lastModifiedAt: finishedAt,
-        });
-        if (!failed) archivedCount += 1;
-      }
-      summary.archivedTasks += archivedCount;
-      summary.deleteFailed += deleteFailedCount;
-      summary.batches += 1;
-      await recordJobRun({
-        jobKey,
-        jobType: 'archive_completed',
-        status: 'succeeded',
-        groupId,
-        chatId,
-        groupName,
-        startedAt,
-        finishedAt,
-        triggeredBy,
-        summary: `已归档 ${archivedCount} 条任务（本地备份 ${fileName}，Bitable 删除 ${deletedBitableCount} 条，失败 ${deleteFailedCount} 条）`,
-        details: { batchKey, batchId, taskCount: snapshots.length, archivedCount, fileSha256, deletedBitableCount, deleteFailedCount },
-      });
-      summary.items.push({ groupName, batchKey, batchId, taskCount: snapshots.length, deleted: deletedBitableCount, failed: deleteFailedCount });
     } catch (error) {
       const message = safeError(error);
-      logger.error('归档批次执行失败', { groupName, batchKey, error: message });
+      logger.error('归档批次写入失败（多维表格记录可能已删除，下次扫描会重试）', { groupName, batchKey, error: message });
       await recordJobRun({
-        jobKey,
+        jobKey: `archive_completed:${batchKey}`,
         jobType: 'archive_completed',
         status: 'failed',
         groupId,
@@ -812,18 +701,47 @@ export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; 
         startedAt,
         finishedAt: nowIso(),
         triggeredBy,
-        summary: `归档失败：${groupName}`,
+        summary: `归档批次写入失败：${groupName}`,
         errorMessage: message,
-        details: { batchKey },
+        details: { batchKey, deletedBitableCount, deleteFailedCount },
       });
-      summary.items.push({ groupName, batchKey, taskCount: groupRows.length, deleted: 0, failed: 0, error: message.slice(0, 200) });
-      // 失败时不改任务状态，下一轮/次日会重试。
-      try {
-        if (fs.existsSync(`${absPath}.tmp`)) fs.unlinkSync(`${absPath}.tmp`);
-      } catch {
-        /* ignore */
-      }
+      summary.items.push({ groupName, batchKey, taskCount: groupRows.length, deleted: deletedBitableCount, failed: deleteFailedCount, error: message.slice(0, 200) });
+      continue;
     }
+
+    let archivedCount = 0;
+    for (const row of groupRows) {
+      const taskId = asString(row.id);
+      const failed = failedTaskIds.has(taskId);
+      await eadaf.update('taskUpdate', taskId, {
+        archiveStatus: failed ? 'archive_failed' : 'archived',
+        archiveBatchId: batchKey,
+        archivedAt: finishedAt,
+        archiveFilePath: '',
+        archiveSha256: '',
+        updatedBy: triggeredBy === 'manual' ? 'admin' : 'scheduler',
+        lastModifiedAt: finishedAt,
+      });
+      if (!failed) archivedCount += 1;
+    }
+    summary.archivedTasks += archivedCount;
+    summary.deleteFailed += deleteFailedCount;
+    summary.batches += 1;
+    const batchId = asString(batch.id);
+    await recordJobRun({
+      jobKey: `archive_completed:${batchKey}`,
+      jobType: 'archive_completed',
+      status: 'succeeded',
+      groupId,
+      chatId,
+      groupName,
+      startedAt,
+      finishedAt,
+      triggeredBy,
+      summary: `已从多维表格删除 ${deletedBitableCount} 条已完成任务记录（共 ${groupRows.length} 条到期，失败 ${deleteFailedCount} 条）；EADAF 保留全部任务`,
+      details: { batchKey, batchId, taskCount: groupRows.length, archivedCount, deletedBitableCount, deleteFailedCount },
+    });
+    summary.items.push({ groupName, batchKey, batchId, taskCount: groupRows.length, deleted: deletedBitableCount, failed: deleteFailedCount });
   }
   return summary;
 }
@@ -929,4 +847,4 @@ export function stopScheduler(): void {
   schedulerState.enabled = false;
 }
 
-export const __test__ = { fallbackWeeklyBody, taskSnapshot };
+export const __test__ = { fallbackWeeklyBody };

@@ -401,7 +401,7 @@ export function GroupDetailPage() {
           value={group.stats.archivedTasks}
           icon={<CheckCircleOutlined />}
           tone="mint"
-          hint="本地备份并校验后删除原记录"
+          hint="已从多维表格删除 · EADAF 保留"
           to="/archives?status=archived"
         />
       </div>
@@ -586,7 +586,7 @@ export function GroupDetailPage() {
                 variant="archives"
                 compact
                 title="还没有完成的任务"
-                description="任务完成后会进入保留期，并在到期后先备份本地、校验 SHA-256，再删除多维表格记录。"
+                description="任务完成后在 EADAF 长期保留；多维表格中保留 30 天，到期后直接删除表格里的已完成记录。"
                 actions={
                   <Link to={`/tasks?groupId=${group.id}`} className="btn btn--soft btn--sm">
                     查看该项目任务 <ArrowRightOutlined aria-hidden="true" />
