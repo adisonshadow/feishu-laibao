@@ -35,6 +35,7 @@ import {
   syncTaskToBitable,
   updateBitableTaskRecord,
   extractBitableAppToken,
+  buildBitableTaskTableUrl,
   type BitableInitSummary,
   type BitableOptimizeSummary,
 } from './bitable';
@@ -594,6 +595,9 @@ function buildBitableInitReply(summary: BitableInitSummary): string {
     '· 任务表：全部任务（任务编号、所属项目、负责人、状态、优先级、计划开始、截止日期、进度、备注、来源、更新时间）',
     '· 多项目：在「项目」表新增项目，任务表的「所属项目」即可选择对应项目；每个任务一条记录。',
     `链接：${summary.url}`,
+    ...(buildBitableTaskTableUrl(summary.url, summary.taskTableId)
+      ? [`任务表直达：${buildBitableTaskTableUrl(summary.url, summary.taskTableId)}`]
+      : []),
     summary.createdTables.length
       ? `本次新建数据表：${summary.createdTables.join('、')}。`
       : '数据表已存在，已补齐字段与项目记录。',
@@ -650,6 +654,8 @@ function buildBitableOptimizeReply(summary: BitableOptimizeSummary): string {
   }
   lines.push('当前可选视图：任务看板、任务甘特图、高优先级任务、未完成任务、全部任务；项目看板。');
   lines.push(`链接：${summary.url}`);
+  const optimizeTaskTableUrl = buildBitableTaskTableUrl(summary.url, summary.taskTableId);
+  if (optimizeTaskTableUrl) lines.push(`任务表直达：${optimizeTaskTableUrl}`);
   if (summary.warnings.length) lines.push(`提示：${summary.warnings.slice(0, 2).join('；')}`);
   return lines.join('\n');
 }
@@ -766,7 +772,11 @@ async function runTaskCreationAction(params: {
   if (!hasBitable) {
     lines.push('本群多维表格还没初始化；需要的话 @我 说“初始化多维表格”。');
   } else if (syncedCount === created.length) {
-    lines.push('已同步到多维表格任务表。');
+    const taskTableUrl = buildBitableTaskTableUrl(
+      String(params.groupRow.bitableUrl || ''),
+      String(params.groupRow.bitableTaskTableId || ''),
+    );
+    lines.push(taskTableUrl ? `已同步到多维表格任务表：\n${taskTableUrl}` : '已同步到多维表格任务表。');
   } else {
     const reason = syncResults.find((item) => !item.synced)?.reason || '多维表格写入失败';
     lines.push(`多维表格同步失败：${reason.slice(0, 160)}。任务已保存在 EADAF，可稍后重试。`);
@@ -776,6 +786,7 @@ async function runTaskCreationAction(params: {
 
 async function runCompleteTaskAction(params: {
   config: BotRuntimeConfig;
+  groupRow: Record<string, any>;
   groupId: string;
   chatId: string;
   senderOpenId: string;
@@ -833,7 +844,15 @@ async function runCompleteTaskAction(params: {
         },
       });
       synced = sync.synced;
-      if (sync.synced) syncLine = '已同步多维表格：状态「已完成」、进度 100%。';
+      if (sync.synced) {
+        const taskTableUrl = buildBitableTaskTableUrl(
+          String(params.groupRow.bitableUrl || ''),
+          String(params.groupRow.bitableTaskTableId || ''),
+        );
+        syncLine = taskTableUrl
+          ? `已同步多维表格：状态「已完成」、进度 100%。\n任务表直达：${taskTableUrl}`
+          : '已同步多维表格：状态「已完成」、进度 100%。';
+      }
       else if (sync.reason && sync.reason !== '多维表格尚未初始化' && sync.reason !== '任务尚未同步到多维表格') {
         syncLine = `多维表格同步失败：${sync.reason.slice(0, 120)}。`;
       }
@@ -988,6 +1007,7 @@ async function handleMessageReceiveEvent(data: unknown): Promise<void> {
         actionKind = 'complete_task';
         const result = await runCompleteTaskAction({
           config,
+          groupRow,
           groupId,
           chatId: parsed.chatId,
           senderOpenId: parsed.senderOpenId,

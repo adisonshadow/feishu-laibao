@@ -60,6 +60,21 @@ import {
   truncateText,
 } from '@/utils/time';
 
+/** 将消息正文里的 http(s) 地址渲染成可点击链接（群消息里的链接在历史对话中也可直接打开）。 */
+function linkifyMessageContent(text: string): ReactNode[] {
+  const value = String(text || '');
+  if (!value) return ['（空消息）'];
+  return value.split(/(https?:\/\/[^\s<>"']+)/g).map((part, index) =>
+    /^https?:\/\//.test(part) ? (
+      <a key={index} className="conv-bubble__link" href={part} target="_blank" rel="noopener noreferrer">
+        {part}
+      </a>
+    ) : (
+      <Fragment key={index}>{part}</Fragment>
+    ),
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* 常量与工具                                                                   */
 /* -------------------------------------------------------------------------- */
@@ -330,7 +345,7 @@ function MessageBubble({ message, nowMs }: { message: ConversationMessageItem; n
           </time>
         </div>
         <div className={cn('conv-bubble', !outgoing && message.isAtBot && 'is-at')}>
-          {message.content || '（空消息）'}
+          {linkifyMessageContent(message.content)}
         </div>
       </div>
     </div>

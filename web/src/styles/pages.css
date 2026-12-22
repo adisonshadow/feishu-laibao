@@ -5050,6 +5050,16 @@
   border-color: #cdd9ff;
   background: linear-gradient(180deg, #fff 0%, #f8faff 100%);
 }
+.conv-bubble__link {
+  color: var(--primary-600);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.conv-msg--outgoing .conv-bubble__link {
+  color: #dbe4ff;
+}
 .conv-msg--outgoing .conv-bubble {
   border-color: #2a44c9;
   border-radius: 15px 4px 15px 15px;

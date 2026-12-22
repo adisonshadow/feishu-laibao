@@ -104,6 +104,22 @@ export function extractBitableAppToken(url: string | undefined | null): string {
   }
 }
 
+/** 构造直接跳到「任务」数据表的链接（保留租户域名，去掉旧 query/hash，仅带 table 参数）。 */
+export function buildBitableTaskTableUrl(baseUrl: string | undefined | null, taskTableId: string | undefined | null): string {
+  const raw = String(baseUrl || '').trim();
+  const tableId = String(taskTableId || '').trim();
+  if (!raw || !tableId) return '';
+  try {
+    const url = new URL(raw);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('table', tableId);
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
 function textOfField(value: any): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
@@ -779,6 +795,7 @@ async function patchViewFilter(
 export interface BitableOptimizeSummary {
   url: string;
   appToken: string;
+  taskTableId: string;
   projectName: string;
   addedFields: string[];
   addedTables: string[];
@@ -1001,6 +1018,7 @@ export async function optimizeGroupBitable(params: {
   return {
     url: String(groupRow.bitableUrl || ''),
     appToken,
+    taskTableId: taskTable.table_id,
     projectName,
     addedFields,
     addedTables,
