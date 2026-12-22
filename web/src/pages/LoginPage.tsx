@@ -137,7 +137,7 @@ export function LoginPage() {
         <div className="login-brand__foot">
           <span className="login-brand__foot-item">
             <span className="login-brand__pulse" aria-hidden="true" />
-            EADAF 数据引擎 · 加密存储
+            EADAF 统一身份认证 · 加密存储
           </span>
             <span className="login-brand__foot-item">来报 · FSPM v0.1.0</span>
         </div>
@@ -165,8 +165,11 @@ export function LoginPage() {
               <span className="eyebrow__mark" aria-hidden="true" />
               EADAF SINGLE SIGN-ON
             </div>
-            <h2>使用 EADAF 账号登录</h2>
-            <p>来报管理后台已接入 EADAF 单点登录，不再使用独立账号与密码。点击下方按钮将跳转到 EADAF 完成统一身份认证。</p>
+            <h2>登录</h2>
+            <div className="login-card__intro">
+              <SafetyCertificateOutlined aria-hidden="true" />
+              <p>来报管理后台已接入 EADAF 单点登录，不再使用独立账号与密码。点击下方按钮将跳转到 EADAF 完成统一身份认证。</p>
+            </div>
           </div>
 
           {loggedOut && !error ? (
@@ -187,22 +190,10 @@ export function LoginPage() {
             使用 EADAF 账号登录
             <ArrowRightOutlined aria-hidden="true" />
           </a>
-
-          <div className="login-security">
-            <SafetyCertificateOutlined aria-hidden="true" />
-            <p>
-              登录由 <strong>EADAF 统一身份认证</strong> 完成，来报不保存你的 EADAF 密码；浏览器只持有 <strong>HttpOnly 会话 Cookie</strong>。
-              首次登录或密码被管理员重置时，请先在 EADAF 修改初始密码，再回来登录。
-            </p>
-          </div>
         </div>
 
         <div className="login-panel__foot">
           <span>© 2026 来报 · 飞书 AI 虚拟项目经理</span>
-          <span className="login-panel__foot-sep" aria-hidden="true" />
-          <span>Asia/Shanghai</span>
-          <span className="login-panel__foot-sep" aria-hidden="true" />
-          <span>来报 · 管理后台</span>
         </div>
       </section>
     </div>

@@ -20,7 +20,8 @@ import type { HealthInfo } from '@/api';
 import { useAuth } from '@/auth';
 import { Avatar, ConfirmModal } from '@/components/ui';
 import { BrandWordmark } from '@/components/BrandMark';
-import { cn, errorMessage, hostOf } from '@/utils/misc';
+import { cn, errorMessage } from '@/utils/misc';
+import { userDisplayName } from '@/utils/user';
 import { formatTime, formatTodayLine } from '@/utils/time';
 
 interface NavItem {
@@ -49,7 +50,7 @@ type HealthState = 'checking' | 'online' | 'degraded' | 'offline';
 const HEALTH_LABEL: Record<HealthState, string> = {
   checking: '检测中',
   online: '已连接',
-  degraded: '数据引擎异常',
+  degraded: '服务异常',
   offline: '服务不可达',
 };
 
@@ -75,7 +76,7 @@ function SidebarContent({
   health: HealthState;
 }) {
   const { user, meta } = useAuth();
-  const envLabel = meta?.environment === 'production' ? '生产环境' : '开发环境';
+  const shownName = userDisplayName(user);
 
   const renderItem = (item: NavItem) => (
     <NavLink
@@ -100,14 +101,8 @@ function SidebarContent({
   return (
     <div className="sidebar-inner">
       <Link to="/" className="sidebar__brand" onClick={onNavigate} aria-label="返回总览">
-        <BrandWordmark size={40} />
+        <BrandWordmark size={40} version={meta?.version ?? '0.1.0'} />
       </Link>
-
-      <div className="sidebar__workspace">
-        <span className="sidebar__workspace-pulse" aria-hidden="true" />
-        <span>来报工作台</span>
-        <span className="sidebar__workspace-tag">WORKSPACE</span>
-      </div>
 
       <nav className="sidebar__nav" aria-label="主导航">
         <div className="nav-section">
@@ -122,24 +117,17 @@ function SidebarContent({
 
       <div className="sidebar__spacer" />
 
-      <div className="side-status" aria-label={`EADAF 数据引擎状态：${HEALTH_LABEL[health]}`}>
+      <div className="side-status" aria-label={`服务状态：${HEALTH_LABEL[health]}`}>
         <div className="side-status__head">
           <span className={`status-dot status-dot--${health}`} aria-hidden="true" />
-          <span className="side-status__label">EADAF 数据引擎</span>
           <span className={`side-status__state side-status__state--${health}`}>{HEALTH_LABEL[health]}</span>
-        </div>
-        <div className="side-status__meta">
-          {hostOf(meta?.eadafBaseUrl) || 'eadaf'} · FSPM v{meta?.version ?? '0.1.0'}
         </div>
       </div>
 
       <div className="side-admin">
-        <Avatar name={user?.displayName ?? user?.username ?? '管'} size={36} />
+        <Avatar name={shownName} size={36} />
         <div className="side-admin__text">
-          <span className="side-admin__name">{user?.displayName || user?.username || '管理员'}</span>
-          <span className="side-admin__role">
-            {user?.username ? `@${user.username}` : '管理员'} · {envLabel}
-          </span>
+          <span className="side-admin__name">{shownName}</span>
         </div>
         <button
           type="button"
@@ -151,7 +139,6 @@ function SidebarContent({
           <LogoutOutlined />
         </button>
       </div>
-      <div className="sidebar__footnote">来报 · 飞书 AI 虚拟项目经理</div>
     </div>
   );
 }
@@ -284,10 +271,6 @@ export function AppShell() {
         <main className="app-content" id="main-content">
           <Outlet />
           <footer className="app-foot">
-            <span>来报 · 飞书 AI 虚拟项目经理</span>
-            <span className="app-foot__dot" aria-hidden="true" />
-            <span>数据由 EADAF 提供</span>
-            <span className="app-foot__dot" aria-hidden="true" />
             <span>来报 · 管理后台</span>
           </footer>
         </main>

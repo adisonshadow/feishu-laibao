@@ -54,15 +54,25 @@ interface BrandWordmarkProps {
   size?: number;
   inverse?: boolean;
   subtitle?: string;
+  /** 在「来报」右上角展示的小版本号（如 0.1.0 → v0.1.0）。 */
+  version?: string;
   className?: string;
 }
 
-export function BrandWordmark({ size = 40, inverse = false, subtitle = '飞书 AI 虚拟项目经理', className }: BrandWordmarkProps) {
+export function BrandWordmark({ size = 40, inverse = false, subtitle = '飞书 AI 虚拟项目经理', version, className }: BrandWordmarkProps) {
+  const versionLabel = version ? `v${String(version).replace(/^v/i, '')}` : '';
   return (
     <div className={cn('brand-wordmark', inverse && 'brand-wordmark--inverse', className)}>
       <BrandMark size={size} />
       <div className="brand-wordmark__text">
-        <span className="brand-wordmark__name">来报</span>
+        <span className="brand-wordmark__name-row">
+          <span className="brand-wordmark__name">来报</span>
+          {versionLabel ? (
+            <span className="brand-wordmark__version" title={`FSPM ${versionLabel}`}>
+              {versionLabel}
+            </span>
+          ) : null}
+        </span>
         <span className="brand-wordmark__meta">{subtitle}</span>
       </div>
     </div>

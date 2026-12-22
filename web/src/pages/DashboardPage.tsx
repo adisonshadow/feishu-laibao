@@ -49,6 +49,7 @@ import {
 } from '@/components/ui';
 import type { Tone } from '@/components/ui';
 import { cn } from '@/utils/misc';
+import { userDisplayName } from '@/utils/user';
 import {
   formatCompactDateTime,
   formatDateTime,
@@ -400,7 +401,7 @@ export function DashboardPage() {
 
   const greeting = getGreeting();
   const todayLine = formatTodayLine();
-  const displayName = user?.displayName || user?.username || '管理员';
+  const displayName = userDisplayName(user);
 
   const activity = useMemo<ActivityItem[]>(() => {
     if (!data) return [];
