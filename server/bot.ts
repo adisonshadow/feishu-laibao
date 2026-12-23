@@ -613,6 +613,11 @@ function resolveTaskOwner(
   }
   const matches = [...members.entries()].filter(([, name]) => name === value || name.includes(value) || value.includes(name));
   if (matches.length === 1) return { ownerOpenId: matches[0][0], ownerName: matches[0][1] };
+  if (matches.length > 1) {
+    // 会议待办可能写“方言、陆世平”：取文本中最先出现且能匹配到的群成员作为主负责人，避免无法私信。
+    const first = [...matches].sort((a, b) => value.indexOf(a[1]) - value.indexOf(b[1]))[0];
+    return { ownerOpenId: first[0], ownerName: first[1] };
+  }
   return { ownerOpenId: '', ownerName: value };
 }
 
@@ -1709,4 +1714,4 @@ async function handleMessageReceiveEvent(data: unknown): Promise<void> {
   });
 }
 
-export const __test__ = { cleanReplyText, parseMessageText, parseIncomingMessageEvent, buildReplyMessages };
+export const __test__ = { cleanReplyText, parseMessageText, parseIncomingMessageEvent, buildReplyMessages, resolveTaskOwner };

@@ -134,7 +134,7 @@ export async function createDeepSeekChat(params: {
         model: params.model,
         messages: params.messages,
         temperature: Math.max(0, Math.min(2, Number.isFinite(params.temperature) ? Number(params.temperature) : 0.2)),
-        max_tokens: Math.max(64, Math.min(2048, Math.trunc(params.maxTokens || 1024))),
+        max_tokens: Math.max(64, Math.min(4096, Math.trunc(params.maxTokens || 1024))),
         stream: false,
       }),
       signal: AbortSignal.timeout(params.timeoutMs ?? 45_000),

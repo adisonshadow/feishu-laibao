@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { __test__ as botTest } from '../../server/bot';
 import {
   applyPendingUpdate,
   buildPendingDmText,
@@ -39,6 +40,16 @@ function pending(overrides: Partial<PendingTaskRequest> = {}): PendingTaskReques
 }
 
 describe('任务缺时间 → 私信确认', () => {
+  it('多个负责人（如“方言、陆世平”）取最先匹配的群成员作为主负责人，确保能私信', () => {
+    const members = new Map([
+      ['ou_fang', '方言'],
+      ['ou_lu', '陆世平'],
+    ]);
+    expect(botTest.resolveTaskOwner('方言、陆世平', 'ou_req', '提问人', members)).toEqual({ ownerOpenId: 'ou_fang', ownerName: '方言' });
+    expect(botTest.resolveTaskOwner('陆世平、方言', 'ou_req', '提问人', members)).toEqual({ ownerOpenId: 'ou_lu', ownerName: '陆世平' });
+    expect(botTest.resolveTaskOwner('', 'ou_req', '提问人', members)).toEqual({ ownerOpenId: 'ou_req', ownerName: '提问人' });
+  });
+
   it('缺开始和/或截止时不算就绪；拿到时间或明确“不设”后才就绪', () => {
     expect(pendingMissingLabels(pending())).toEqual(['开始日期', '截止日期']);
     expect(isPendingResolved(pending())).toBe(false);
