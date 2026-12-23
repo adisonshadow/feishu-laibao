@@ -156,9 +156,12 @@ export function isPendingResolved(item: Pick<PendingTaskRequest, 'missing' | 'st
 
 /** 给负责人的私信文案（同一个人多个待确认任务合并成一条，避免刷屏）。 */
 export function buildPendingDmText(requesterName: string, items: PendingTaskRequest[]): string {
+  const selfAssigned = Boolean(requesterName) && items.every((item) => item.ownerName === requesterName);
   const lines = [
     '【来报 · 任务时间确认】',
-    `${requesterName || '群成员'} 想给你安排${items.length > 1 ? '以下任务' : '一个任务'}：`,
+    selfAssigned
+      ? `以下任务安排给你（你也是提问人），请确认时间：`
+      : `${requesterName || '群成员'} 想给你安排${items.length > 1 ? '以下任务' : '一个任务'}：`,
   ];
   if (items.length === 1) {
     const item = items[0];

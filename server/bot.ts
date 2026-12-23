@@ -882,6 +882,7 @@ async function runTaskCreationAction(params: {
 
   // 缺少开始/截止时间的任务：先私信负责人确认时间，不立即创建任务。
   const pendingSent: PendingTaskRequest[] = [];
+  const pendingUnsent: PendingTaskRequest[] = [];
   const dmErrors: string[] = [];
   for (const [ownerOpenId, items] of pendingByOwner) {
     try {
@@ -909,9 +910,12 @@ async function runTaskCreationAction(params: {
         ip: 'feishu-event',
       }).catch(() => undefined);
     } catch (error) {
-      removePendingRequests(items.map((item) => item.id));
       logger.warn('私信负责人确认任务时间失败', { ownerOpenId, error: safeError(error) });
-      dmErrors.push(`私信 ${items[0].ownerName} 失败：${(error as Error)?.message?.slice(0, 120) || '发送失败'}。请确认应用可用范围包含对方，且已开通 im:message.p2p_msg:readonly 后重试。`);
+      pendingUnsent.push(...items);
+      const code = error instanceof FeishuApiError ? error.feishuCode : null;
+      dmErrors.push(
+        `未能私信 ${items[0].ownerName}${code ? `（飞书 ${code}）` : ''}：${(error as Error)?.message?.slice(0, 120) || '发送失败'}。任务仍保留待确认；请 ${items[0].ownerName} 在飞书搜索并打开「小董」机器人单聊（或管理员将其加入应用可用范围）后，直接私信回复时间。`,
+      );
     }
   }
 
@@ -943,6 +947,15 @@ async function runTaskCreationAction(params: {
     for (const item of pendingSent) {
       lines.push(`· 「${item.title}」→ ${item.ownerName}（缺：${pendingMissingLabels(item).join('、')}）`);
     }
+  }
+  if (pendingUnsent.length) {
+    if (lines.length) lines.push('');
+    lines.push(`有 ${pendingUnsent.length} 个任务因私信发送失败暂未通知到负责人，任务仍待确认时间：`);
+    for (const item of pendingUnsent) {
+      lines.push(`· 「${item.title}」→ ${item.ownerName}（缺：${pendingMissingLabels(item).join('、')}）`);
+    }
+  }
+  if (pendingSent.length || pendingUnsent.length) {
     lines.push('负责人回复时间后，我会创建任务并在群里同步结果。');
   }
   for (const note of [...failedNotes, ...dmErrors]) lines.push(`⚠️ ${note}`);
@@ -952,8 +965,8 @@ async function runTaskCreationAction(params: {
     replyText: lines.join('\n'),
     taskNos: created.map((item) => item.task.taskNo),
     syncedCount,
-    pendingCount: pendingSent.length,
-    error: !created.length && !pendingSent.length ? 'no-task-created' : undefined,
+    pendingCount: pendingSent.length + pendingUnsent.length,
+    error: !created.length && !pendingSent.length && !pendingUnsent.length ? 'no-task-created' : undefined,
   };
 }
 
@@ -1714,4 +1727,4 @@ async function handleMessageReceiveEvent(data: unknown): Promise<void> {
   });
 }
 
-export const __test__ = { cleanReplyText, parseMessageText, parseIncomingMessageEvent, buildReplyMessages, resolveTaskOwner };
+export const __test__ = { cleanReplyText, parseMessageText, parseIncomingMessageEvent, buildReplyMessages, resolveTaskOwner, runTaskCreationAction };
