@@ -61,7 +61,7 @@ interface FeishuRequestOptions {
   timeoutMs?: number;
 }
 
-async function feishuRequest<T = any>(options: FeishuRequestOptions): Promise<T> {
+export async function feishuRequest<T = any>(options: FeishuRequestOptions): Promise<T> {
   const { domain, method, path, token, body, timeoutMs = 20_000 } = options;
   let response: Response;
   try {
@@ -114,6 +114,24 @@ export const FEISHU_REQUIRED_SCOPES = [
 
 /** 强烈建议一并开通：im:chat:readonly 用于显示发送者姓名；bitable:app 供后续多维表格功能。 */
 export const FEISHU_RECOMMENDED_SCOPES = ['im:chat:readonly', 'bitable:app'] as const;
+
+/** 会议纪要读取 / 文档生成 / 私信确认时间所需的扩展权限。 */
+export const FEISHU_MEETING_SCOPES = [
+  'minutes:minutes.basic:read',
+  'minutes:minutes.transcript:export',
+  'minutes:minutes.artifacts:read',
+  'docx:document:readonly',
+  'docx:document',
+  'docx:document.block:convert',
+  'wiki:wiki:readonly',
+  'docs:permission.member:create',
+  'im:message.p2p_msg:readonly',
+] as const;
+
+export function missingMeetingScopes(scopes?: string[]): string[] {
+  if (!scopes) return [...FEISHU_MEETING_SCOPES];
+  return FEISHU_MEETING_SCOPES.filter((scope) => !scopes.includes(scope));
+}
 
 export function parseFeishuScope(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) return raw.map((item) => String(item).trim()).filter(Boolean);
@@ -348,6 +366,32 @@ export async function sendGroupText(params: {
   });
   const messageId = payload?.data?.message_id || payload?.message_id || '';
   if (!messageId) throw new FeishuApiError('飞书发送成功但未返回 message_id', 502);
+  return { messageId: String(messageId) };
+}
+
+/** 以机器人身份给单个用户发私信（P2P，receive_id_type=open_id）。需要 im:message:send_as_bot 及用户可用范围。 */
+export async function sendUserText(params: {
+  domain?: string;
+  token: string;
+  openId: string;
+  text: string;
+  uuid?: string;
+}): Promise<SendMessageResult> {
+  const domain = normalizeFeishuDomain(params.domain);
+  const payload = await feishuRequest<any>({
+    domain,
+    method: 'POST',
+    path: '/open-apis/im/v1/messages?receive_id_type=open_id',
+    token: params.token,
+    body: {
+      receive_id: params.openId,
+      msg_type: 'text',
+      content: JSON.stringify({ text: params.text }),
+      ...(params.uuid ? { uuid: params.uuid.slice(0, 50) } : {}),
+    },
+  });
+  const messageId = payload?.data?.message_id || payload?.message_id || '';
+  if (!messageId) throw new FeishuApiError('飞书私信发送成功但未返回 message_id', 502);
   return { messageId: String(messageId) };
 }
 

@@ -1913,6 +1913,7 @@ export interface CreateChatTaskInput {
   dueAt?: string | null;
   sourceRef?: string;
   sourceExcerpt?: string;
+  sourceType?: 'chat' | 'meeting';
   createdByOpenId?: string;
   createdByName?: string;
 }
@@ -1959,7 +1960,7 @@ export async function createChatTask(input: CreateChatTaskInput): Promise<{ task
     status: 'todo',
     priority,
     progress: 0,
-    sourceType: 'chat',
+    sourceType: input.sourceType === 'meeting' ? 'meeting' : 'chat',
     sourceRef: String(input.sourceRef || '').slice(0, 255),
     sourceExcerpt: String(input.sourceExcerpt || title).slice(0, 500),
     createdByType: 'ai',

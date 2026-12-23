@@ -1,8 +1,9 @@
 import { createDeepSeekChat } from './deepseek';
 import { formatLocalDateTime, nowIso } from './time';
 import type { BotRuntimeConfig } from './store';
+import { extractMeetingLink } from './meeting';
 
-export type IntentKind = 'create_tasks' | 'complete_task' | 'bitable_init' | 'bitable_optimize' | 'query';
+export type IntentKind = 'create_tasks' | 'complete_task' | 'bitable_init' | 'bitable_optimize' | 'meeting' | 'query';
 
 export interface PlannedTask {
   title: string;
@@ -19,6 +20,8 @@ export interface IntentPlan {
   /** 标记完成意图：优先按任务编号定位，否则用标题关键词匹配。 */
   taskNo?: string;
   taskQuery?: string;
+  /** 会议纪要链接（intent=meeting 时）。 */
+  meetingUrl?: string;
   /** 解析失败/分类失败时的可读原因（仅日志，不发群）。 */
   error?: string;
 }
@@ -108,6 +111,15 @@ export async function planIntent(params: {
   now?: Date;
 }): Promise<IntentPlan> {
   const text = String(params.text || '').trim();
+  const meeting = extractMeetingLink(text);
+  if (meeting) return { intent: 'meeting', tasks: [], meetingUrl: meeting.url };
+  if (
+    /(会议纪要|会议记录|妙记|会议总结)/.test(text) &&
+    /(整理|总结|生成|文档|任务)/.test(text) &&
+    !/(怎么|如何|配置|权限|什么权限|读不到|打不开)/.test(text)
+  ) {
+    return { intent: 'meeting', tasks: [], meetingUrl: '' };
+  }
   const bitableAction = classifyBitableAction(text);
   if (bitableAction === 'bitable_init') return { intent: 'bitable_init', tasks: [] };
   if (bitableAction === 'bitable_optimize') return { intent: 'bitable_optimize', tasks: [] };
