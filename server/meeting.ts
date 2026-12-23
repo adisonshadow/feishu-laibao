@@ -418,11 +418,11 @@ export function meetingPermissionGuide(params: {
     params.stage === 'read'
       ? [
           '会议妙记：minutes:minutes.basic:read、minutes:minutes.transcript:export、minutes:minutes.artifacts:read',
-          '云文档：docx:document:readonly（/wiki/ 链接再加 wiki:wiki:readonly）',
-          '生成纪要文档：docx:document、docx:document.block:convert、docs:permission.member:create',
+          '云文档只读：docx:document:readonly（/wiki/ 链接再加 wiki:wiki:readonly）',
+          '文档写入/保存/共享：docx:document（含只读+编辑；可直接替代 readonly）、docx:document.block:convert、docs:permission.member:create（或 drive:drive）',
           '负责人私信确认时间：im:message.p2p_msg:readonly',
         ]
-      : ['生成纪要文档：docx:document、docx:document.block:convert、docs:permission.member:create（或 drive:drive）'];
+      : ['文档写入/保存/共享：docx:document（含只读+编辑）、docx:document.block:convert、docs:permission.member:create（或 drive:drive）'];
   const lines = [
     params.stage === 'read'
       ? `读不到这篇会议纪要/文档${params.error ? `（${params.error.slice(0, 160)}）` : ''}。需要管理员在飞书开放平台给应用「小董」补权限：`
