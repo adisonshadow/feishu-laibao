@@ -54,6 +54,7 @@ export interface ConfigPublic {
   botName: string;
   timezone: string;
   promptGuidance: string;
+  botPersona: string;
   model: {
     provider: string;
     model: string;
@@ -136,6 +137,7 @@ export interface ConfigUpdateInput {
   botName?: string;
   timezone?: string;
   promptGuidance?: string;
+  botPersona?: string;
   modelProvider?: string;
   modelName?: string;
   modelBaseUrl?: string;

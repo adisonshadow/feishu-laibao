@@ -10,6 +10,7 @@ function config(overrides: Partial<BotRuntimeConfig> = {}): BotRuntimeConfig {
   return {
     botName: 'AI 项目经理',
     promptGuidance: '',
+    botPersona: '',
     timezone: 'Asia/Shanghai',
     model: {
       provider: 'deepseek',
@@ -135,5 +136,23 @@ describe('群内回复生成', () => {
     });
     expect(messages[0].content).toContain('暂无任务记录');
     expect(messages[0].content).toContain('不要编造');
+  });
+
+  it('人格设定单独作为配置注入，且不再被默认“不要卖萌”规则否定', () => {
+    const messages = buildReplyMessages({
+      config: config({ botPersona: '女性化，软妹，项目经理，喜欢央求人' }),
+      groupName: '美甲',
+      senderName: '方言',
+      senderOpenId: 'ou_user_1',
+      userText: 'gogogo',
+      tasks: [],
+      recent: [],
+      now: NOW,
+    });
+    const system = messages[0].content;
+    expect(system).toContain('【人格设定');
+    expect(system).toContain('女性化，软妹，项目经理，喜欢央求人');
+    expect(system).toContain('只影响性格、语气、称呼与表达');
+    expect(system).not.toContain('不要卖萌');
   });
 });

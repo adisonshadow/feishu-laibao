@@ -125,6 +125,7 @@ function defaultConfigFields() {
     botName: ENV.defaults.botName || 'AI 项目经理',
     timezone: TIMEZONE,
     promptGuidance: '',
+    botPersona: '',
     modelProvider: 'deepseek',
     modelName: ENV.defaults.modelName || 'deepseek-flash',
     modelBaseUrl: ENV.defaults.modelBaseUrl || 'https://api.deepseek.com',
@@ -224,6 +225,7 @@ export function mapConfigPublic(row: EadafRow): ConfigPublic {
     botName: trimmed(row.botName) || 'AI 项目经理',
     timezone: trimmed(row.timezone) || TIMEZONE,
     promptGuidance: s(row.promptGuidance),
+    botPersona: s(row.botPersona),
     model: {
       provider: trimmed(row.modelProvider) || 'deepseek',
       model: modelName,
@@ -431,6 +433,7 @@ function normalizeConfigUpdate(row: EadafRow, input: ConfigUpdateInput): { updat
     assign('timezone', 'timezone');
   }
   if (input.promptGuidance !== undefined) assign('promptGuidance', 'promptGuidance');
+  if (input.botPersona !== undefined) assign('botPersona', 'botPersona');
   if (input.modelProvider !== undefined) assign('modelProvider', 'modelProvider');
   if (input.modelName !== undefined) assign('modelName', 'modelName');
   if (input.modelBaseUrl !== undefined) {
@@ -1416,6 +1419,7 @@ export async function healthCheck(): Promise<{ ok: boolean; eadaf: { configured:
 export interface BotRuntimeConfig {
   botName: string;
   promptGuidance: string;
+  botPersona: string;
   timezone: string;
   model: {
     provider: string;
@@ -1445,6 +1449,7 @@ export async function getBotRuntimeConfig(): Promise<BotRuntimeConfig | null> {
   return {
     botName: cfg.botName,
     promptGuidance: cfg.promptGuidance,
+    botPersona: cfg.botPersona,
     timezone: cfg.timezone,
     model: {
       provider: cfg.model.provider,

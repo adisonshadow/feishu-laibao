@@ -77,6 +77,7 @@ interface ConfigFormValues {
   botName: string;
   timezone: string;
   promptGuidance: string;
+  botPersona: string;
   modelProvider: string;
   modelName: string;
   modelBaseUrl: string;
@@ -99,6 +100,7 @@ const FIELD_IDS: Record<string, string> = {
   botName: 'cfg-bot-name',
   timezone: 'cfg-timezone',
   promptGuidance: 'cfg-prompt-guidance',
+  botPersona: 'cfg-bot-persona',
   modelName: 'cfg-model-name',
   modelBaseUrl: 'cfg-model-base-url',
   modelApiKey: 'cfg-model-api-key',
@@ -148,6 +150,7 @@ function formFromConfig(config: ConfigPublic): ConfigFormValues {
     botName: config.botName || '',
     timezone: config.timezone || 'Asia/Shanghai',
     promptGuidance: config.promptGuidance || '',
+    botPersona: config.botPersona || '',
     modelProvider: config.model.provider || 'deepseek',
     modelName: config.model.model || '',
     modelBaseUrl: config.model.baseUrl || '',
@@ -171,6 +174,7 @@ function validateForm(values: ConfigFormValues): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!values.botName.trim()) errors.botName = '请输入虚拟项目经理名称';
   else if (values.botName.trim().length > 60) errors.botName = '名称最多 60 个字符';
+  if (values.botPersona.length > 1000) errors.botPersona = '人格设定最多 1000 个字符';
 
   if (!values.modelName.trim()) errors.modelName = '请选择或输入模型名称';
   else if (values.modelName.trim().length > 80) errors.modelName = '模型名称最多 80 个字符';
@@ -762,6 +766,7 @@ export function ConfigPage() {
       botName: form.botName.trim(),
       timezone: form.timezone,
       promptGuidance: form.promptGuidance,
+      botPersona: form.botPersona,
       modelProvider: form.modelProvider.trim() || 'deepseek',
       modelName: form.modelName.trim(),
       modelBaseUrl: form.modelBaseUrl.trim(),
@@ -1853,6 +1858,33 @@ export function ConfigPage() {
             </div>
 
             <Field
+              id="cfg-bot-persona"
+              label="人格设定 · botPersona"
+              aside={
+                <>
+                  <span className="optional-tag">
+                    <RobotOutlined aria-hidden="true" /> 影响小董的说话风格
+                  </span>
+                  <span className="field__counter" aria-live="polite">
+                    {form.botPersona.length} / 1000
+                  </span>
+                </>
+              }
+              error={errors.botPersona}
+              hint="决定小董的性格、语气与称呼，例如“女性化，软妹，项目经理，喜欢央求人”。只影响 AI 生成的群内回复与周报文案，不改变任务事实、流程规则、权限或安全限制；留空 = 默认专业项目经理风格。"
+            >
+              <Input.TextArea
+                id="cfg-bot-persona"
+                value={form.botPersona}
+                onChange={(event) => setField('botPersona', event.target.value)}
+                placeholder="例如：女性化，软妹，项目经理，喜欢央求人；语气温柔、爱用请求口吻，但汇报事实和截止时间时依然清楚直接。"
+                autoSize={{ minRows: 3, maxRows: 8 }}
+                maxLength={1000}
+                status={errors.botPersona ? 'error' : undefined}
+              />
+            </Field>
+
+            <Field
               id="cfg-prompt-guidance"
               label="补充指令 · promptGuidance"
               aside={
@@ -1866,13 +1898,13 @@ export function ConfigPage() {
                 </>
               }
               error={errors.promptGuidance}
-              hint="可写下管理风格、汇报偏好与边界（例如先结论后细节、风险要给出建议、不要虚构进展）。留空则使用默认系统提示。"
+              hint="可写下管理风格、汇报偏好与边界（例如先结论后细节、风险要给出建议、不要虚构进展）；性格/语气请填上方「人格设定」，不要混在这里。留空则使用默认系统提示。"
             >
               <Input.TextArea
                 id="cfg-prompt-guidance"
                 value={form.promptGuidance}
                 onChange={(event) => setField('promptGuidance', event.target.value)}
-                placeholder="例如：汇报先给结论，再列风险与待决事项；语气专业、简洁，不虚构进展；催办时 @ 责任人并给出明确的截止时间。"
+                placeholder="例如：汇报先给结论，再列风险与待决事项；风险要给出建议；催办时 @ 责任人并给出明确的截止时间；不虚构进展。"
                 autoSize={{ minRows: 4, maxRows: 10 }}
                 maxLength={4000}
                 status={errors.promptGuidance ? 'error' : undefined}

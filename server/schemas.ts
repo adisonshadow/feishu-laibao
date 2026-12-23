@@ -54,6 +54,7 @@ export const configUpdateSchema = z.object({
     .refine((v) => isValidTimeZone(v), '时区不是有效的 IANA 时区')
     .optional(),
   promptGuidance: z.string().max(4000).optional(),
+  botPersona: z.string().max(1000).optional(),
   modelProvider: trimmed(1, 40).optional(),
   modelName: trimmed(1, 80).optional(),
   modelBaseUrl: httpUrl('模型 API Base URL').optional(),

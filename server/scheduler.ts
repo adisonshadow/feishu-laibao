@@ -328,6 +328,7 @@ async function buildWeeklyBody(params: {
   const fallback = fallbackWeeklyBody(params.groupName, params.facts, params.weekStartDate, params.weekEndDate, tz);
   if (!params.config.model.apiKey) return { body: fallback, modelUsed: 'template' };
   try {
+    const persona = String(params.config.botPersona || '').trim();
     const instructions = [
       '你是「来报」的 AI 项目经理。根据给定的事实数据，为项目群写一篇本周周报，直接发到飞书群。',
       '要求：简体中文、纯文本（不要 Markdown 表格、不要代码块、不要 HTML），适合手机阅读；不超过 900 字。',
@@ -335,6 +336,9 @@ async function buildWeeklyBody(params: {
       '必须严格依据事实数据，不要编造不存在的任务、数字或结论；没有内容就写“暂无”。',
       '可以给出简短的推进建议，但不要承诺你无法执行的动作（你只能读取任务、创建任务、初始化多维表格）。',
       '不要 @所有人；不要输出任何密钥或内部 ID。',
+      persona
+        ? `【人格设定】只影响称呼、语气与表达风格，必须服从以上事实、结构与安全要求：${persona.slice(0, 1000)}`
+        : '【人格设定】未设置：使用专业、简洁、可靠的项目经理语气。',
     ].join('\n');
     const user = JSON.stringify({
       group: params.groupName,

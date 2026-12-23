@@ -62,6 +62,7 @@ export const ENTITIES = [
       str('botName', '虚拟项目经理名称', 100),
       str('timezone', '时区', 64),
       text('promptGuidance', '补充指令（自定义管理风格）'),
+      text('botPersona', 'AI 人格设定（性格与语气）'),
       str('modelProvider', '模型提供商', 40),
       str('modelName', '模型名称', 80),
       str('modelBaseUrl', '模型 API Base URL'),
