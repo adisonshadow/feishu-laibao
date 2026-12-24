@@ -387,12 +387,15 @@ export async function getAutomation(): Promise<AutomationResponse> {
   return apiRequest<AutomationResponse>('/api/admin/automation');
 }
 
-export type AutomationJobKind = 'reminders' | 'weekly_brief' | 'archive';
+export type AutomationJobKind = 'reminders' | 'weekly_brief' | 'archive' | 'bitable_sync';
 
 /** 手动触发一次自动化任务（到期提醒 / 周报 / 归档扫描）；与定时调度共用幂等键。 */
 export async function runAutomationJob(
   jobType: AutomationJobKind,
-): Promise<{ kind: AutomationJobKind; summary: { sent?: number; archivedTasks?: number; batches?: number; failed?: number } }> {
+): Promise<{
+  kind: AutomationJobKind;
+  summary: { sent?: number; archivedTasks?: number; batches?: number; failed?: number; checked?: number; applied?: number; pushed?: number };
+}> {
   return apiRequest('/api/admin/automation/run', { method: 'POST', body: { jobType } });
 }
 

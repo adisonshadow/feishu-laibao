@@ -186,7 +186,7 @@ export const batchQuerySchema = z.object({
 });
 
 export const automationRunSchema = z.object({
-  jobType: z.enum(['reminders', 'weekly_brief', 'archive']),
+  jobType: z.enum(['reminders', 'weekly_brief', 'archive', 'bitable_sync']),
 });
 
 export type GroupCreateInput = z.infer<typeof groupCreateSchema>;

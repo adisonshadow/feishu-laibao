@@ -262,10 +262,17 @@ export function createApp() {
     res.json({ data: await getAutomation() });
   });
 
-  // 手动触发阶段二自动化任务（到期提醒 / 每周简报 / 30 天归档）；与定时调度共用幂等键。
+  // 手动触发阶段二自动化任务（到期提醒 / 每周简报 / 30 天归档 / 多维表格同步）；与定时调度共用幂等键。
   app.post('/api/admin/automation/run', async (req, res) => {
     const { jobType } = automationRunSchema.parse(req.body);
-    const label = jobType === 'reminders' ? '到期提醒扫描' : jobType === 'weekly_brief' ? '每周简报' : '30 天归档扫描';
+    const label =
+      jobType === 'reminders'
+        ? '到期提醒扫描'
+        : jobType === 'weekly_brief'
+          ? '每周简报'
+          : jobType === 'bitable_sync'
+            ? '多维表格同步'
+            : '30 天归档扫描';
     const result = await runAutomationJob(jobType, { triggeredBy: 'manual', force: true });
     const summary = result.summary as unknown as Record<string, unknown>;
     await recordAudit({
@@ -277,6 +284,9 @@ export function createApp() {
       detail: {
         jobType,
         sent: summary.sent ?? null,
+        checked: summary.checked ?? null,
+        applied: summary.applied ?? null,
+        pushed: summary.pushed ?? null,
         archivedTasks: summary.archivedTasks ?? null,
         batches: summary.batches ?? null,
         failed: summary.failed ?? null,

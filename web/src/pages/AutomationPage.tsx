@@ -81,8 +81,8 @@ const SCHEDULE_FALLBACK: Record<string, { title: string; cadence: string; descri
   },
   bitable_sync: {
     title: '多维表格同步',
-    cadence: '每 5 分钟',
-    description: '把群成员在多维表格里的状态、负责人、日期等变更同步回 EADAF。',
+    cadence: '每 1 分钟',
+    description: '回读群任务表里人工修改的状态、负责人、进度与日期并写回 EADAF；每轮提醒前先同步，已完成/已取消任务不再提醒。',
   },
 };
 
@@ -248,6 +248,8 @@ export function AutomationPage() {
       const summary = result.summary || {};
       if (kind === 'reminders') message.success(`到期提醒扫描完成：发送 ${summary.sent ?? 0} 条提醒`);
       else if (kind === 'weekly_brief') message.success(`每周简报执行完成：发送 ${summary.sent ?? 0} 份周报`);
+      else if (kind === 'bitable_sync')
+        message.success(`多维表格同步完成：更新 EADAF ${summary.applied ?? 0} 条，回写表格 ${summary.pushed ?? 0} 条`);
       else message.success(`归档扫描完成：归档 ${summary.archivedTasks ?? 0} 条任务`);
       await reload();
     } catch (caught) {
@@ -261,7 +263,7 @@ export function AutomationPage() {
     <PageHeader
       eyebrow="AUTOMATION · 运行策略与记录"
       title="自动化与运行记录"
-      description="每周简报、到期提醒、30 天归档由调度器按计划自动执行；运行结果、归档批次与周报记录实时回看。多维表格同步当前为来报 → 表格单向写入（回写同步为后续能力）。"
+      description="每周简报、到期提醒、30 天归档与多维表格同步由调度器按计划自动执行；运行结果、归档批次与周报记录实时回看。多维表格里人工修改的状态、负责人、进度与日期会回写 EADAF，每轮提醒前先同步。"
       meta={
         data ? (
           <>
@@ -280,6 +282,7 @@ export function AutomationPage() {
             disabled={runningJob !== null}
             menu={{
               items: [
+                { key: 'bitable_sync', label: '立即同步多维表格变更' },
                 { key: 'reminders', label: '立即执行到期提醒扫描' },
                 { key: 'weekly_brief', label: '立即生成并发送本周周报' },
                 { key: 'archive', label: '立即执行 30 天归档扫描' },
@@ -507,7 +510,7 @@ export function AutomationPage() {
 
       {anyActive ? (
         <Notice tone="success" title="调度器已启用">
-          到期提醒、每周简报与 30 天归档已进入运行阶段；运行结果、归档批次与周报记录会持续更新在下方列表。需要立即验证时可用右上角「手动运行」。
+          到期提醒、每周简报、30 天归档与多维表格同步已进入运行阶段；运行结果、归档批次与周报记录会持续更新在下方列表。多维表格中已完成/已取消的任务会在每轮提醒前先同步，不会再被误催。需要立即验证时可用右上角「手动运行」。
         </Notice>
       ) : (
         <div className="stage-banner" role="note">

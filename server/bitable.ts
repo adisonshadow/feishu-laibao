@@ -120,7 +120,7 @@ export function buildBitableTaskTableUrl(baseUrl: string | undefined | null, tas
   }
 }
 
-function textOfField(value: any): string {
+export function textOfField(value: any): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return String(value);
@@ -347,13 +347,46 @@ async function updateRecord(
   await bitableRequest<any>(ctx, 'PUT', `/open-apis/bitable/v1/apps/${appToken}/tables/${tableId}/records/${recordId}`, { fields });
 }
 
+/** 读取指定任务表的全部记录（供 Bitable → EADAF 轮询回读复用）。 */
+export async function listBitableTaskRecords(params: {
+  domain: string;
+  token: string;
+  appToken: string;
+  tableId: string;
+}): Promise<Array<{ recordId: string; fields: Record<string, any> }>> {
+  const rows = await listRecords(
+    { token: params.token, domain: params.domain, chatId: '' },
+    params.appToken,
+    params.tableId,
+  );
+  return rows.map((row) => ({ recordId: row.record_id, fields: row.fields }));
+}
+
+/** 覆盖指定任务记录的部分字段（供同步冲突时 EADAF → 多维表格 纠正）。 */
+export async function updateBitableRecordFields(params: {
+  domain: string;
+  token: string;
+  appToken: string;
+  tableId: string;
+  recordId: string;
+  fields: Record<string, unknown>;
+}): Promise<void> {
+  await updateRecord(
+    { token: params.token, domain: params.domain, chatId: '' },
+    params.appToken,
+    params.tableId,
+    params.recordId,
+    params.fields,
+  );
+}
+
 function dateMs(value: string | null | undefined): number | undefined {
   if (!value) return undefined;
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-function buildTaskRecordFields(input: {
+export function buildTaskRecordFields(input: {
   taskNo: string;
   title: string;
   ownerName: string;

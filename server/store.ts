@@ -367,11 +367,11 @@ function buildSchedules(config: ConfigPublic, now: Date): ScheduleInfo[] {
     {
       key: 'bitable_sync',
       title: '多维表格同步',
-      cadence: '每 5 分钟',
-      description: '把群成员在多维表格里的状态、负责人、日期等变更同步回 EADAF（阶段二后续，当前为单向写入：来报 → 多维表格）。',
+      cadence: '每 1 分钟',
+      description: '回读群任务表里人工修改的状态、负责人、进度与日期并写回 EADAF；每轮提醒前先同步，已完成/已取消任务不再提醒。',
       enabled: true,
-      nextRunAt: new Date(now.getTime() + 5 * 60_000).toISOString(),
-      stage: 'planned',
+      nextRunAt: new Date(now.getTime() + 60_000).toISOString(),
+      stage: 'active',
     },
   ];
 }

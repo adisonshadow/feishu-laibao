@@ -506,7 +506,7 @@ export function GroupDetailPage() {
                 variant="tasks"
                 compact
                 title="这个项目还没有任务"
-                description="群内 @来报 的提问与回复已记录在「历史对话」中；任务抽取、会议纪要与多维表格同步上线后，任务会同步出现在这里。"
+                description="群内 @来报 的提问与回复已记录在「历史对话」中；通过群聊、会议纪要或多维表格同步创建的任务会出现在这里。"
                 actions={
                   <>
                     <Button icon={<SendOutlined />} onClick={() => setPingOpen(true)}>

@@ -9,6 +9,7 @@ import { createDeepSeekChat } from './deepseek';
 import { logger, safeError } from './logger';
 import { formatLocalDateTime, startOfWeekIso, addDaysIso, nowIso } from './time';
 import { deleteBitableTaskRecord } from './bitable';
+import { runBitableSync, type BitableSyncSummary } from './bitable-sync';
 
 /**
  * 阶段二调度器：到期提醒 / 每周简报 / 30 天归档。
@@ -66,6 +67,8 @@ export interface ReminderRunSummary {
   sent: number;
   skipped: number;
   failed: number;
+  /** 因本轮多维表格同步失败而推迟提醒的候选数（下轮同步成功后再提醒）。 */
+  blockedBySync?: number;
   items: Array<{ taskNo: string; stage: string; status: string; error?: string }>;
 }
 
@@ -146,7 +149,9 @@ async function findJobRun(jobKey: string): Promise<EadafRow | null> {
 // ---------------------------------------------------------------------------
 
 /** 对 24 小时内到期（lead）和已逾期（overdue）的任务各提醒一次；不修改任务状态。 */
-export async function runReminderScan(params: { triggeredBy?: string; now?: Date; force?: boolean } = {}): Promise<ReminderRunSummary> {
+export async function runReminderScan(
+  params: { triggeredBy?: string; now?: Date; force?: boolean; syncSummary?: BitableSyncSummary } = {},
+): Promise<ReminderRunSummary> {
   const now = params.now || new Date();
   const triggeredBy = params.triggeredBy || 'schedule';
   const summary: ReminderRunSummary = { checked: 0, sent: 0, skipped: 0, failed: 0, items: [] };
@@ -154,6 +159,12 @@ export async function runReminderScan(params: { triggeredBy?: string; now?: Date
   if (!config) return summary;
   const configRow = await ensureConfigRow();
   if (!params.force && !flag(configRow.reminderEnabled, true)) return summary;
+  // 提醒前先回读多维表格：人工关闭的任务（已完成/已取消）不能在 EADAF 还停留在旧状态时被误催。
+  // 定时 tick 已同步过时会传入 syncSummary 复用结果；手动运行提醒时在这里补一次同步。
+  const syncSummary = params.syncSummary || (await runBitableSync({ triggeredBy, now }));
+  const syncFailedGroups = new Set(syncSummary.failedGroupIds);
+  // 在枚举群之前就失败（例如读 EADAF 失败）时 failedGroupIds 为空但 errors 非空；同样不能拿旧状态去提醒。
+  const syncGloballyFailed = syncSummary.errors.length > 0 && syncFailedGroups.size === 0;
   const leadHours = Math.max(1, Number(configRow.reminderLeadHours) || 24);
   const tz = config.timezone || 'Asia/Shanghai';
   let token = '';
@@ -187,6 +198,12 @@ export async function runReminderScan(params: { triggeredBy?: string; now?: Date
     }
     if (!stage) {
       summary.skipped += 1;
+      continue;
+    }
+    if (syncGloballyFailed || syncFailedGroups.has(asString(task.groupId))) {
+      // 拉取/回写失败时 EADAF 可能是旧状态（例如人工已完成但没同步进来），宁可推迟本轮也不误发。
+      summary.skipped += 1;
+      summary.blockedBySync = (summary.blockedBySync || 0) + 1;
       continue;
     }
     const jobKey = `expiry_reminder:${asString(task.id)}:${stage}`;
@@ -754,13 +771,14 @@ export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; 
 // 调度器循环与手动触发
 // ---------------------------------------------------------------------------
 
-export type AutomationJobKind = 'reminders' | 'weekly_brief' | 'archive';
+export type AutomationJobKind = 'reminders' | 'weekly_brief' | 'archive' | 'bitable_sync';
 
 export async function runAutomationJob(
   kind: AutomationJobKind,
   opts: { triggeredBy?: 'schedule' | 'manual' | 'startup'; now?: Date; force?: boolean } = {},
-): Promise<{ kind: AutomationJobKind; summary: ReminderRunSummary | WeeklyRunSummary | ArchiveRunSummary }> {
+): Promise<{ kind: AutomationJobKind; summary: ReminderRunSummary | WeeklyRunSummary | ArchiveRunSummary | BitableSyncSummary }> {
   const triggeredBy = opts.triggeredBy || 'manual';
+  if (kind === 'bitable_sync') return { kind, summary: await runBitableSync({ triggeredBy, now: opts.now }) };
   if (kind === 'reminders') return { kind, summary: await runReminderScan({ triggeredBy, now: opts.now, force: opts.force }) };
   if (kind === 'weekly_brief') return { kind, summary: await runWeeklyBriefJob({ triggeredBy, now: opts.now, force: opts.force }) };
   return { kind, summary: await runArchiveJob({ triggeredBy, now: opts.now, force: opts.force }) };
@@ -777,8 +795,22 @@ async function tick(triggeredBy: 'startup' | 'schedule'): Promise<void> {
     const tz = config.timezone || 'Asia/Shanghai';
     const local = dayjs(now).tz(tz);
     const summary: Record<string, unknown> = { at: now.toISOString(), triggeredBy };
+    let bitableSync: BitableSyncSummary | undefined;
     try {
-      summary.reminders = await runReminderScan({ triggeredBy, now });
+      bitableSync = await runBitableSync({ triggeredBy, now });
+      summary.bitableSync = bitableSync;
+      if (bitableSync.failed) {
+        logger.warn('多维表格同步存在失败，相关群的候选提醒将在本轮跳过', {
+          failed: bitableSync.failed,
+          failedGroupIds: bitableSync.failedGroupIds,
+        });
+      }
+    } catch (error) {
+      summary.bitableSyncError = safeError(error);
+      logger.warn('多维表格同步执行失败', { error: safeError(error) });
+    }
+    try {
+      summary.reminders = await runReminderScan({ triggeredBy, now, syncSummary: bitableSync });
     } catch (error) {
       summary.remindersError = safeError(error);
       logger.warn('定时到期提醒执行失败', { error: safeError(error) });
@@ -806,12 +838,16 @@ async function tick(triggeredBy: 'startup' | 'schedule'): Promise<void> {
     }
     schedulerState.lastSummary = summary;
     const hasWork =
+      bitableSync?.applied ||
+      bitableSync?.pushed ||
       (summary.reminders as ReminderRunSummary | undefined)?.sent ||
       (summary.weekly as WeeklyRunSummary | undefined)?.sent ||
       (summary.archive as ArchiveRunSummary | undefined)?.batches;
     if (hasWork || triggeredBy === 'startup') {
       logger.info('调度器本轮完成', {
         triggeredBy,
+        bitableApplied: bitableSync?.applied || 0,
+        bitablePushed: bitableSync?.pushed || 0,
         remindersSent: (summary.reminders as ReminderRunSummary | undefined)?.sent || 0,
         weeklySent: (summary.weekly as WeeklyRunSummary | undefined)?.sent || 0,
         archiveBatches: (summary.archive as ArchiveRunSummary | undefined)?.batches || 0,
@@ -837,7 +873,7 @@ export function startScheduler(): void {
   if (schedulerState.interval) return;
   schedulerState.enabled = true;
   schedulerState.startedAt = nowIso();
-  logger.info('阶段二调度器已启动：每 60 秒检查到期提醒；周六 11:00 后生成周报；每日 03:00 后归档扫描');
+  logger.info('阶段二调度器已启动：每 60 秒先同步多维表格再检查到期提醒；周六 11:00 后生成周报；每日 03:00 后归档扫描');
   setTimeout(() => void tick('startup'), 4_000).unref?.();
   schedulerState.interval = setInterval(() => void tick('schedule'), 60_000);
   schedulerState.interval.unref?.();

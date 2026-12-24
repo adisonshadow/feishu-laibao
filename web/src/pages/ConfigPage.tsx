@@ -916,7 +916,7 @@ export function ConfigPage() {
   const reminderScheduleLabel =
     runtime.schedules.find((schedule) => schedule.key === 'expiry_reminder')?.cadence ?? '每 30 分钟扫描';
   const bitableScheduleLabel =
-    runtime.schedules.find((schedule) => schedule.key === 'bitable_sync')?.cadence ?? '每 5 分钟';
+    runtime.schedules.find((schedule) => schedule.key === 'bitable_sync')?.cadence ?? '每 1 分钟';
 
   const timezoneOptions = TIMEZONE_OPTIONS.some((item) => item.value === form.timezone)
     ? TIMEZONE_OPTIONS
@@ -1544,7 +1544,7 @@ export function ConfigPage() {
                     <span className="event-perms__tag event-perms__tag--soft">建议</span>
                     <div>
                       <code className="mono">bitable:app</code>
-                      <p>后续多维表格同步能力使用</p>
+                      <p>读写群多维表格任务表：建任务同步、回读人工修改与回写状态</p>
                     </div>
                   </div>
                 </div>
@@ -2129,7 +2129,7 @@ export function ConfigPage() {
 
             <div className="rule-footnote">
               <InfoCircleOutlined aria-hidden="true" />
-              另有多维表格同步（{bitableScheduleLabel}）为固定策略，无需配置；状态变更、负责人与日期会从多维表格同步回 EADAF。
+              另有多维表格同步（{bitableScheduleLabel}）为固定策略，无需配置；状态变更、负责人、进度与日期会从多维表格同步回 EADAF，并在每轮提醒前先刷新。
             </div>
           </section>
 
