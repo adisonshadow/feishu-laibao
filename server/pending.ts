@@ -154,6 +154,21 @@ export function isPendingResolved(item: Pick<PendingTaskRequest, 'missing' | 'st
   return pendingMissingLabels(item).length === 0;
 }
 
+/**
+ * 派发阶段什么时候才需要进入负责人确认：
+ * - 派发人（群消息/会议抽取）已经给出开始或截止任一明确时间 → 直接创建，缺失的另一项可为空；
+ *   「已给截止、未给开始」不再阻断，也不因缺开始时间私信负责人。
+ * - 只有开始、截止都未给出时，才进入待确认流程。
+ */
+export function missingDispatchDateFields(
+  startAt: string | null | undefined,
+  dueAt: string | null | undefined,
+): PendingDateField[] {
+  const hasStart = typeof startAt === 'string' && startAt.trim() !== '';
+  const hasDue = typeof dueAt === 'string' && dueAt.trim() !== '';
+  return hasStart || hasDue ? [] : ['startAt', 'dueAt'];
+}
+
 /** 给负责人的私信文案（同一个人多个待确认任务合并成一条，避免刷屏）。 */
 export function buildPendingDmText(requesterName: string, items: PendingTaskRequest[]): string {
   const selfAssigned = Boolean(requesterName) && items.every((item) => item.ownerName === requesterName);
@@ -304,4 +319,11 @@ export function applyPendingUpdate(item: PendingTaskRequest, update: PendingDate
   return next;
 }
 
-export const __test__ = { pendingMissingLabels, isPendingResolved, applyPendingUpdate, buildPendingDmText, extractJsonObject };
+export const __test__ = {
+  pendingMissingLabels,
+  isPendingResolved,
+  missingDispatchDateFields,
+  applyPendingUpdate,
+  buildPendingDmText,
+  extractJsonObject,
+};

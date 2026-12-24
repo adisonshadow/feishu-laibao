@@ -47,6 +47,7 @@ import {
   createPendingRequest,
   isPendingResolved,
   listPendingForOwner,
+  missingDispatchDateFields,
   parsePendingDateReply,
   pendingMissingLabels,
   removePendingRequests,
@@ -834,9 +835,8 @@ async function runTaskCreationAction(params: {
       const owner = resolveTaskOwner(plan.ownerName, params.senderOpenId, params.senderName, members);
       const startAt = plan.startAt || null;
       const dueAt = plan.dueAt || null;
-      const missing: PendingDateField[] = [];
-      if (!startAt) missing.push('startAt');
-      if (!dueAt) missing.push('dueAt');
+      // 派发人已给出开始/截止任一明确时间就直接创建（另一项可为空），不再私信负责人重复确认。
+      const missing: PendingDateField[] = missingDispatchDateFields(startAt, dueAt);
       if (missing.length) {
         if (!owner.ownerOpenId) {
           failedNotes.push(`「${plan.title}」缺少${missing.map((field) => (field === 'startAt' ? '开始日期' : '截止日期')).join('、')}，且负责人「${owner.ownerName || '未指定'}」未匹配到群成员，无法私信确认时间。请 @我 指明负责人。`);
@@ -888,7 +888,7 @@ async function runTaskCreationAction(params: {
     }
   }
 
-  // 缺少开始/截止时间的任务：先私信负责人确认时间，不立即创建任务。
+  // 开始、截止都未给出的任务：先私信负责人确认时间，不立即创建任务。
   const pendingSent: PendingTaskRequest[] = [];
   const pendingUnsent: PendingTaskRequest[] = [];
   const dmErrors: string[] = [];

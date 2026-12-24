@@ -4,6 +4,7 @@ import {
   applyPendingUpdate,
   buildPendingDmText,
   isPendingResolved,
+  missingDispatchDateFields,
   pendingMissingLabels,
   type PendingTaskRequest,
 } from '../../server/pending';
@@ -40,6 +41,15 @@ function pending(overrides: Partial<PendingTaskRequest> = {}): PendingTaskReques
 }
 
 describe('任务缺时间 → 私信确认', () => {
+  it('派发人已给出开始或截止任一明确时间就直接创建，仅两者皆缺失才进入确认', () => {
+    // 用户原话：“截至到明天中午”已给出截止时间，不应因缺开始时间而私信负责人。
+    expect(missingDispatchDateFields(null, '2026-12-25T04:00:00.000Z')).toEqual([]);
+    expect(missingDispatchDateFields('2026-12-24T01:00:00.000Z', null)).toEqual([]);
+    expect(missingDispatchDateFields('2026-12-24T01:00:00.000Z', '2026-12-25T04:00:00.000Z')).toEqual([]);
+    expect(missingDispatchDateFields(null, null)).toEqual(['startAt', 'dueAt']);
+    expect(missingDispatchDateFields('', '  ')).toEqual(['startAt', 'dueAt']);
+  });
+
   it('多个负责人（如“方言、陆世平”）取最先匹配的群成员作为主负责人，确保能私信', () => {
     const members = new Map([
       ['ou_fang', '方言'],
