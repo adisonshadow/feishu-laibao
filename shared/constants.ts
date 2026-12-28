@@ -10,6 +10,8 @@ export const WEEKLY_BRIEF_CRON = '0 11 * * 6';
 export const ARCHIVE_SCHEDULE_LABEL = '每日 03:00 扫描';
 export const REMINDER_SCHEDULE_LABEL = '每 30 分钟扫描';
 export const MAX_ARCHIVE_RETENTION_DAYS = 365;
+/** 任务授权设置中最多可配置的删除授权用户数。 */
+export const TASK_DELETE_USER_LIMIT = 20;
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   todo: '待开始',

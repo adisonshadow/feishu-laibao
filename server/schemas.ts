@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CHAT_ID_PATTERN, OPEN_ID_PATTERN } from '../shared/constants';
+import { CHAT_ID_PATTERN, OPEN_ID_PATTERN, TASK_DELETE_USER_LIMIT } from '../shared/constants';
 import { isValidTimeZone } from './time';
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min, `至少 ${min} 个字符`).max(max, `最多 ${max} 个字符`);
@@ -71,6 +71,10 @@ export const configUpdateSchema = z.object({
   reminderLeadHours: z.number().int().min(1, '提前提醒至少 1 小时').max(168, '提前提醒最多 168 小时').optional(),
   archiveEnabled: z.boolean().optional(),
   archiveRetentionDays: z.number().int().min(1, '保留期至少 1 天').max(365, '保留期最多 365 天').optional(),
+  taskDeleteAuthorizedUsers: z
+    .array(z.string().trim().min(1, '用户名不能为空').max(100, '用户名最多 100 个字符'))
+    .max(TASK_DELETE_USER_LIMIT, `最多设置 ${TASK_DELETE_USER_LIMIT} 个授权用户`)
+    .optional(),
 });
 
 export const testModelSchema = z.object({

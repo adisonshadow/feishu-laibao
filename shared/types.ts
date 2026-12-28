@@ -83,6 +83,8 @@ export interface ConfigPublic {
     archiveEnabled: boolean;
     archiveRetentionDays: number;
   };
+  /** 允许在管理后台删除任务的用户（EADAF 用户名或显示名，支持多个）。 */
+  taskDeleteAuthorizedUsers: string[];
   lastTests: {
     model: TestSnapshot;
     feishu: TestSnapshot;
@@ -156,6 +158,8 @@ export interface ConfigUpdateInput {
   reminderLeadHours?: number;
   archiveEnabled?: boolean;
   archiveRetentionDays?: number;
+  /** 允许删除任务的用户列表（整体覆盖）；空数组=无人可删除。 */
+  taskDeleteAuthorizedUsers?: string[];
 }
 
 export interface TestModelInput {
@@ -360,6 +364,20 @@ export interface TaskDetailResponse {
   group: GroupItem | null;
   localBackup: LocalBackupInfo | null;
   archiveBatch: ArchiveBatchItem | null;
+  /** 当前登录用户的操作权限（由 API 按任务授权设置实时判定）。 */
+  permissions?: {
+    canDelete: boolean;
+  };
+}
+
+export interface TaskDeleteResult {
+  id: string;
+  taskNo: string;
+  title: string;
+  groupId: string;
+  bitableRecordId: string;
+  /** 多维表格对应记录是否已删除（无记录/未绑定多维表格时为 false）。 */
+  bitableRecordDeleted: boolean;
 }
 
 export interface ArchiveSummary {

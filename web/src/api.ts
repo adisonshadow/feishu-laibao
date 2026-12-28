@@ -18,6 +18,7 @@ import type {
   GroupUpdateInput,
   Pagination,
   TaskDetailResponse,
+  TaskDeleteResult,
   TaskListResponse,
   TestFeishuInput,
   TestModelInput,
@@ -287,6 +288,11 @@ export async function listTasks(query: TaskQuery): Promise<TaskListResponse> {
 
 export async function getTaskDetail(id: string): Promise<TaskDetailResponse> {
   return apiRequest<TaskDetailResponse>(`/api/admin/tasks/${encodeURIComponent(id)}`);
+}
+
+/** 删除任务（仅任务授权设置中的用户可用；后端也会强制校验权限）。 */
+export async function deleteTask(id: string): Promise<TaskDeleteResult> {
+  return apiRequest<TaskDeleteResult>(`/api/admin/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /* -------------------------------------------------------------------------- */

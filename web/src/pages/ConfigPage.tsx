@@ -35,6 +35,7 @@ import {
 import {
   MAX_ARCHIVE_RETENTION_DAYS,
   MODEL_SUGGESTIONS,
+  TASK_DELETE_USER_LIMIT,
   WEEKLY_BRIEF_LABEL,
 } from '@shared/constants';
 import type {
@@ -46,6 +47,7 @@ import type {
   TestSnapshot,
 } from '@shared/types';
 import { describeError, getConfig, testFeishu, testModel, toApiError, updateConfig } from '@/api';
+import { useAuth } from '@/auth';
 import { useApi } from '@/hooks/useApi';
 import { PageHeader } from '@/components/PageHeader';
 import {
@@ -66,7 +68,7 @@ import {
 /* 常量与表单模型                                                               */
 /* -------------------------------------------------------------------------- */
 
-const SECTION_KEYS = ['model', 'feishu', 'rules'] as const;
+const SECTION_KEYS = ['model', 'feishu', 'rules', 'authorization'] as const;
 type SectionKey = (typeof SECTION_KEYS)[number];
 
 function isSectionKey(value: string | null): value is SectionKey {
@@ -94,6 +96,7 @@ interface ConfigFormValues {
   reminderLeadHours: number;
   archiveEnabled: boolean;
   archiveRetentionDays: number;
+  taskDeleteAuthorizedUsers: string[];
 }
 
 const FIELD_IDS: Record<string, string> = {
@@ -113,6 +116,7 @@ const FIELD_IDS: Record<string, string> = {
   feishuDomain: 'cfg-feishu-domain',
   reminderLeadHours: 'cfg-reminder-lead-hours',
   archiveRetentionDays: 'cfg-archive-retention-days',
+  taskDeleteAuthorizedUsers: 'cfg-task-delete-users',
 };
 
 const TIMEZONE_OPTIONS = [
@@ -136,6 +140,7 @@ const NAV_ITEMS: Array<{ key: SectionKey; num: string; title: string; desc: stri
   { key: 'model', num: '01', title: '模型服务', desc: 'DeepSeek · API Key · 参数', icon: <RobotOutlined /> },
   { key: 'feishu', num: '02', title: '飞书应用与事件', desc: 'App 凭据 · 长连接 · Webhook', icon: <ApiOutlined /> },
   { key: 'rules', num: '03', title: '运行规则', desc: 'Bot 名称 · 周报 · 提醒 · 归档', icon: <ControlOutlined /> },
+  { key: 'authorization', num: '04', title: '任务授权', desc: '任务删除 · 多用户授权', icon: <SafetyCertificateOutlined /> },
 ];
 
 const STEP_ICON: Record<SetupStep['key'], ReactNode> = {
@@ -167,7 +172,23 @@ function formFromConfig(config: ConfigPublic): ConfigFormValues {
     reminderLeadHours: config.rules.reminderLeadHours,
     archiveEnabled: config.rules.archiveEnabled,
     archiveRetentionDays: config.rules.archiveRetentionDays,
+    taskDeleteAuthorizedUsers: normalizeTaskDeleteAuthorizedUsersInput(config.taskDeleteAuthorizedUsers || []),
   };
+}
+
+function normalizeTaskDeleteAuthorizedUsersInput(value: unknown[]): string[] {
+  const seen = new Set<string>();
+  const users: string[] = [];
+  for (const raw of value) {
+    const name = (typeof raw === 'string' ? raw : '').trim().slice(0, 100);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    users.push(name);
+    if (users.length >= TASK_DELETE_USER_LIMIT) break;
+  }
+  return users;
 }
 
 function validateForm(values: ConfigFormValues): Record<string, string> {
@@ -209,6 +230,12 @@ function validateForm(values: ConfigFormValues): Record<string, string> {
     values.archiveRetentionDays > MAX_ARCHIVE_RETENTION_DAYS
   ) {
     errors.archiveRetentionDays = `保留天数需为 1–${MAX_ARCHIVE_RETENTION_DAYS} 的整数`;
+  }
+
+  if (values.taskDeleteAuthorizedUsers.length > TASK_DELETE_USER_LIMIT) {
+    errors.taskDeleteAuthorizedUsers = `最多设置 ${TASK_DELETE_USER_LIMIT} 个授权用户`;
+  } else if (values.taskDeleteAuthorizedUsers.some((name) => !name.trim() || name.trim().length > 100)) {
+    errors.taskDeleteAuthorizedUsers = '授权用户名不能为空，且最多 100 个字符';
   }
 
   return errors;
@@ -495,13 +522,13 @@ function ConfigSkeleton() {
       </div>
       <div className="config-layout">
         <aside className="config-nav config-nav--skeleton">
-          {Array.from({ length: 3 }, (_, index) => (
+          {Array.from({ length: 4 }, (_, index) => (
             <Sk key={index} w="100%" h={72} r={14} />
           ))}
           <Sk w="100%" h={128} r={16} style={{ marginTop: 14 }} />
         </aside>
         <div className="config-main">
-          {Array.from({ length: 3 }, (_, index) => (
+          {Array.from({ length: 4 }, (_, index) => (
             <div className="card config-section config-section--skeleton" key={index}>
               <div className="config-section__sk-head">
                 <Sk w={36} h={36} r={11} />
@@ -534,6 +561,8 @@ function ConfigSkeleton() {
 
 export function ConfigPage() {
   const { message } = App.useApp();
+  const { user } = useAuth();
+  const currentUsername = user?.username || '';
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -779,6 +808,7 @@ export function ConfigPage() {
       reminderLeadHours: form.reminderLeadHours,
       archiveEnabled: form.archiveEnabled,
       archiveRetentionDays: form.archiveRetentionDays,
+      taskDeleteAuthorizedUsers: normalizeTaskDeleteAuthorizedUsersInput(form.taskDeleteAuthorizedUsers),
     };
 
     // 密钥只提交用户本次新输入的非空值；留空绝不发送，避免覆盖已保存的密钥。
@@ -824,7 +854,7 @@ export function ConfigPage() {
     <PageHeader
       eyebrow="SETTINGS · 配置中心"
       title="配置中心"
-      description="在这里管理 DeepSeek 模型、飞书应用与事件接入、虚拟项目经理的运行规则。密钥只写不读，服务端加密存储，界面仅展示掩码。"
+      description="在这里管理 DeepSeek 模型、飞书应用与事件接入、虚拟项目经理的运行规则与任务授权设置。密钥只写不读，服务端加密存储，界面仅展示掩码。"
       meta={
         data ? (
           <>
@@ -1098,7 +1128,9 @@ export function ConfigPage() {
                       <span className="config-nav__desc">{item.desc}</span>
                     </span>
                     {ready === null ? (
-                      <span className="config-nav__state config-nav__state--neutral">规则</span>
+                      <span className="config-nav__state config-nav__state--neutral">
+                        {item.key === 'authorization' ? '权限' : '规则'}
+                      </span>
                     ) : ready ? (
                       <span className="config-nav__state config-nav__state--ok" title="已就绪">
                         <CheckCircleFilled aria-hidden="true" /> 就绪
@@ -2131,6 +2163,90 @@ export function ConfigPage() {
               <InfoCircleOutlined aria-hidden="true" />
               另有多维表格同步（{bitableScheduleLabel}）为固定策略，无需配置；状态变更、负责人、进度与日期会从多维表格同步回 EADAF，并在每轮提醒前先刷新。
             </div>
+          </section>
+
+          {/* ------------------------------ 04 任务授权 ------------------------------ */}
+          <section id="section-authorization" className="card config-section" aria-labelledby="cfg-authorization-title">
+            <SectionHead
+              num="04"
+              code="TASK AUTHORIZATION"
+              id="cfg-authorization-title"
+              title="任务授权设置"
+              description="控制谁可以在管理后台删除任务。只有名单中的用户可以删除，其他账号的删除按钮不可用，后端也会拒绝未授权请求；支持同时设置多个用户。"
+              status={
+                form.taskDeleteAuthorizedUsers.length ? (
+                  <span className="section-status section-status--ok">
+                    <CheckCircleFilled aria-hidden="true" /> 已授权 {form.taskDeleteAuthorizedUsers.length} 人
+                  </span>
+                ) : (
+                  <span className="section-status section-status--pending">
+                    <LockOutlined aria-hidden="true" /> 尚未授权任何人
+                  </span>
+                )
+              }
+            />
+
+            <Field
+              id="cfg-task-delete-users"
+              label="允许删除任务的用户"
+              aside={
+                <span className="field__counter" aria-live="polite">
+                  {form.taskDeleteAuthorizedUsers.length} / {TASK_DELETE_USER_LIMIT}
+                </span>
+              }
+              error={errors.taskDeleteAuthorizedUsers}
+              hint={
+                <>
+                  填写 EADAF 登录用户名（推荐，如 <code className="mono">admin</code>），也可填写显示名（如「方言」）；按回车或逗号分隔添加多个，匹配忽略大小写。显示名可能重名，建议优先使用用户名。保存后立即生效。
+                  {currentUsername ? ` 当前登录账号：${currentUsername}${user?.displayName && user.displayName !== currentUsername ? `（${user.displayName}）` : ''}。` : ''}
+                </>
+              }
+            >
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Select
+                  id="cfg-task-delete-users"
+                  mode="tags"
+                  value={form.taskDeleteAuthorizedUsers}
+                  onChange={(values) =>
+                    setField('taskDeleteAuthorizedUsers', normalizeTaskDeleteAuthorizedUsersInput(values as string[]))
+                  }
+                  tokenSeparators={[',', '，', ';', '；', '\n']}
+                  placeholder="输入 EADAF 用户名或显示名，按回车添加（可多个）"
+                  options={currentUsername ? [{ value: currentUsername, label: `${currentUsername}（当前账号）` }] : []}
+                  style={{ flex: '1 1 360px', minWidth: 0 }}
+                  status={errors.taskDeleteAuthorizedUsers ? 'error' : undefined}
+                  aria-label="允许删除任务的用户"
+                  disabled={saving}
+                />
+                {currentUsername ? (
+                  <Button
+                    icon={<TeamOutlined />}
+                    onClick={() =>
+                      setField(
+                        'taskDeleteAuthorizedUsers',
+                        normalizeTaskDeleteAuthorizedUsersInput([...form.taskDeleteAuthorizedUsers, currentUsername]),
+                      )
+                    }
+                    disabled={
+                      saving ||
+                      form.taskDeleteAuthorizedUsers.some((name) => name.toLowerCase() === currentUsername.toLowerCase())
+                    }
+                  >
+                    加入当前账号
+                  </Button>
+                ) : null}
+              </div>
+            </Field>
+
+            {form.taskDeleteAuthorizedUsers.length === 0 ? (
+              <Notice tone="warn" title="尚未授权任何用户">
+                当前任务授权名单为空：所有账号都不能删除任务。输入用户名并点击顶部「保存配置」后生效。
+              </Notice>
+            ) : (
+              <Notice tone="info" title="授权范围">
+                仅上述用户可删除任务；删除会同时移除 EADAF 任务与多维表格中的对应记录，并保留操作审计。
+              </Notice>
+            )}
           </section>
 
           {/* ------------------------------ 上线前检查 ------------------------------ */}

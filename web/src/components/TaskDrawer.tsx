@@ -1,22 +1,25 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Drawer } from 'antd';
+import { App, Button, Drawer, Tooltip } from 'antd';
 import {
   ArrowRightOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
   CloseOutlined,
+  DeleteOutlined,
   LinkOutlined,
   LockOutlined,
   SyncOutlined,
 } from '@ant-design/icons';
+import { useEffect, useState } from 'react';
 import type { TaskItem } from '@shared/types';
 import { SOURCE_TYPE_LABELS, TASK_STATUS_LABELS } from '@shared/constants';
-import { describeError, getTaskDetail } from '@/api';
+import { deleteTask, describeError, getTaskDetail } from '@/api';
 import { useApi } from '@/hooks/useApi';
 import {
   ArchiveStatusBadge,
   Avatar,
   Badge,
+  ConfirmModal,
   CopyButton,
   DueBadge,
   ErrorState,
@@ -34,6 +37,8 @@ interface TaskDrawerProps {
   open: boolean;
   initialTask?: TaskItem | null;
   onClose: () => void;
+  /** 删除成功后的回调（各页面用于关闭抽屉并刷新列表）。 */
+  onDeleted?: () => void;
 }
 
 function sourceLabel(sourceType: string): string {
@@ -84,13 +89,44 @@ function TaskDrawerSkeleton() {
   );
 }
 
-export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerProps) {
+export function TaskDrawer({ taskId, open, initialTask, onClose, onDeleted }: TaskDrawerProps) {
   const navigate = useNavigate();
+  const { message } = App.useApp();
   const { data, error, loading, reload } = useApi(() => getTaskDetail(taskId as string), [taskId], {
     enabled: open && Boolean(taskId),
   });
   const task = data?.task ?? initialTask ?? null;
   const shareUrl = task ? `${window.location.origin}/tasks?task=${encodeURIComponent(task.id)}` : '';
+  const canDelete = Boolean(data?.permissions?.canDelete);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDeleteOpen(false);
+    setDeleteError(null);
+  }, [taskId]);
+
+  const handleDelete = async () => {
+    if (!task || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const result = await deleteTask(task.id);
+      setDeleteOpen(false);
+      message.success(
+        result.bitableRecordDeleted
+          ? `任务 ${task.taskNo} 已删除，多维表格记录已同步删除`
+          : `任务 ${task.taskNo} 已删除`,
+      );
+      if (onDeleted) onDeleted();
+      else onClose();
+    } catch (caught) {
+      setDeleteError(describeError(caught));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <Drawer
@@ -190,7 +226,8 @@ export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerPro
             ) : null}
 
             <Notice tone="info">
-              任务由 AI 项目经理与多维表格同步写入，管理后台仅提供只读查看，不支持直接修改任务状态。
+              任务由 AI 项目经理与多维表格同步写入，管理后台不直接修改任务状态；
+              {canDelete ? '当前账号已获任务删除授权，可在底部删除任务。' : '仅「任务授权设置」中授权的用户可删除任务。'}
             </Notice>
 
             <section className="detail-section" aria-label="任务描述">
@@ -357,12 +394,29 @@ export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerPro
 
             <div className="drawer-foot">
               <span className="drawer-foot__note">
-                <LockOutlined aria-hidden="true" /> 只读视图 · 数据来自 EADAF
+                <LockOutlined aria-hidden="true" /> 只读视图 · 删除仅限授权用户 · 数据来自 EADAF
                 <span className="drawer-foot__updated">
                   <ClockCircleOutlined aria-hidden="true" /> 更新于 {formatDateTime(task.updatedAt)}
                 </span>
               </span>
               <div className="drawer-foot__actions">
+                {data?.permissions ? (
+                  <Tooltip title={canDelete ? undefined : '当前账号未获得任务删除授权（配置中心 → 任务授权设置）'}>
+                    <span>
+                      <Button
+                        danger
+                        icon={<DeleteOutlined />}
+                        disabled={!canDelete}
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeleteOpen(true);
+                        }}
+                      >
+                        删除任务
+                      </Button>
+                    </span>
+                  </Tooltip>
+                ) : null}
                 <Button
                   onClick={() => {
                     onClose();
@@ -377,6 +431,25 @@ export function TaskDrawer({ taskId, open, initialTask, onClose }: TaskDrawerPro
               </div>
             </div>
           </div>
+          <ConfirmModal
+            open={deleteOpen}
+            tone="danger"
+            title={`删除任务 ${task.taskNo}？`}
+            description={
+              <>
+                将永久删除「{task.title}」，同时移除 EADAF 任务记录及多维表格中的对应记录。删除后无法恢复，相关历史审计仍会保留。
+              </>
+            }
+            confirmText={deleting ? '删除中…' : '确认删除'}
+            loading={deleting}
+            error={deleteError}
+            onConfirm={() => void handleDelete()}
+            onCancel={() => {
+              if (deleting) return;
+              setDeleteOpen(false);
+              setDeleteError(null);
+            }}
+          />
         </div>
       )}
     </Drawer>

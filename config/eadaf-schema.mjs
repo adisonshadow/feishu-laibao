@@ -89,6 +89,7 @@ export const ENTITIES = [
       int('reminderLeadHours', '到期提醒提前小时数'),
       bool('archiveEnabled', '启用 30 天归档'),
       int('archiveRetentionDays', '完成后保留天数'),
+      json('taskDeleteAuthorizedUsers', '任务删除授权用户'),
       ts('lastSavedAt', '最近保存配置时间'),
       ts('lastModelTestAt', '最近模型测试时间'),
       bool('lastModelTestOk', '最近模型测试是否通过'),

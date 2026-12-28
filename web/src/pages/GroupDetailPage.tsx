@@ -727,6 +727,10 @@ export function GroupDetailPage() {
         initialTask={activeTask}
         open={Boolean(activeTask)}
         onClose={() => setActiveTask(null)}
+        onDeleted={() => {
+          setActiveTask(null);
+          reload();
+        }}
       />
       <ArchiveDrawer
         archiveId={activeArchive?.id ?? null}

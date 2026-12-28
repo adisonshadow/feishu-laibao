@@ -40,6 +40,7 @@ import {
   APP_VERSION,
   ARCHIVE_SCHEDULE_LABEL,
   REMINDER_SCHEDULE_LABEL,
+  TASK_DELETE_USER_LIMIT,
   TASK_STATUS_LABELS,
   TIMEZONE,
   WEEKLY_BRIEF_CRON,
@@ -199,6 +200,23 @@ function configHas(row: EadafRow, flag: string, cipher: string): boolean {
   return toBool(row[flag]) || Boolean(row[cipher]);
 }
 
+/** 任务授权用户统一为去重后的字符串列表（兼容 EADAF JSON 的 {items:[...]} 包装）。 */
+export function normalizeTaskDeleteAuthorizedUsers(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value : parseJsonList(value);
+  const seen = new Set<string>();
+  const users: string[] = [];
+  for (const item of raw) {
+    const name = (typeof item === 'string' ? item : '').trim().slice(0, 100);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    users.push(name);
+    if (users.length >= TASK_DELETE_USER_LIMIT) break;
+  }
+  return users;
+}
+
 export function mapConfigPublic(row: EadafRow): ConfigPublic {
   const hasApiKey = configHasModelKey(row);
   const hasAppSecret = configHas(row, 'feishuHasAppSecret', 'feishuAppSecretCipher');
@@ -254,6 +272,7 @@ export function mapConfigPublic(row: EadafRow): ConfigPublic {
       archiveEnabled: toBool(row.archiveEnabled, true),
       archiveRetentionDays: Math.max(1, toInt(row.archiveRetentionDays, 30)),
     },
+    taskDeleteAuthorizedUsers: normalizeTaskDeleteAuthorizedUsers(row.taskDeleteAuthorizedUsers),
     lastTests: {
       model: publicTest(
         Boolean(hasApiKey && modelName && modelBaseUrl),
@@ -451,6 +470,14 @@ function normalizeConfigUpdate(row: EadafRow, input: ConfigUpdateInput): { updat
   if (input.reminderLeadHours !== undefined) assign('reminderLeadHours', 'reminderLeadHours');
   if (input.archiveEnabled !== undefined) assign('archiveEnabled', 'archiveEnabled');
   if (input.archiveRetentionDays !== undefined) assign('archiveRetentionDays', 'archiveRetentionDays');
+  if (input.taskDeleteAuthorizedUsers !== undefined) {
+    const nextUsers = normalizeTaskDeleteAuthorizedUsers(input.taskDeleteAuthorizedUsers);
+    const prevUsers = normalizeTaskDeleteAuthorizedUsers(row.taskDeleteAuthorizedUsers);
+    if (JSON.stringify(nextUsers) !== JSON.stringify(prevUsers)) {
+      updates.taskDeleteAuthorizedUsers = packJsonList(nextUsers);
+      changedKeys.push('taskDeleteAuthorizedUsers');
+    }
+  }
 
   const secretUpdates: Array<{
     inputKey: keyof ConfigUpdateInput;
