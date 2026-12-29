@@ -613,7 +613,7 @@ function OnboardingCard({
 
 export function ConversationsPage() {
   const navigate = useNavigate();
-  const goConfig = () => navigate('/config?section=feishu');
+  const goConfig = () => navigate('/config/feishu');
 
   /* ---------- 会话列表（服务端筛选 q / groupId / 分页） ---------- */
   const [convSearchInput, setConvSearchInput] = useState('');

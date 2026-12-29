@@ -465,7 +465,7 @@ export function TasksPage() {
                     <Link to="/groups" className="btn btn--primary btn--sm">
                       <PlusOutlined aria-hidden="true" /> 查看项目群组
                     </Link>
-                    <Link to="/config?section=feishu" className="btn btn--ghost btn--sm">
+                    <Link to="/config/feishu" className="btn btn--ghost btn--sm">
                       配置飞书应用
                     </Link>
                   </>

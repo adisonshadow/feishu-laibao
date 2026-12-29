@@ -512,7 +512,7 @@ export function GroupDetailPage() {
                     <Button icon={<SendOutlined />} onClick={() => setPingOpen(true)}>
                       发送测试消息
                     </Button>
-                    <Link to="/config?section=rules" className="btn btn--soft btn--sm">
+                    <Link to="/config/rules" className="btn btn--soft btn--sm">
                       查看运行规则
                     </Link>
                   </>

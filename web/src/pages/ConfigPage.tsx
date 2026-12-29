@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { App, AutoComplete, Button, Input, InputNumber, Select, Slider, Switch } from 'antd';
 import {
   ApiOutlined,
@@ -72,7 +72,7 @@ import {
 const SECTION_KEYS = ['model', 'feishu', 'rules', 'authorization'] as const;
 type SectionKey = (typeof SECTION_KEYS)[number];
 
-function isSectionKey(value: string | null): value is SectionKey {
+function isSectionKey(value: string | null | undefined): value is SectionKey {
   return Boolean(value && (SECTION_KEYS as readonly string[]).includes(value));
 }
 
@@ -143,6 +143,13 @@ const NAV_ITEMS: Array<{ key: SectionKey; num: string; title: string; desc: stri
   { key: 'rules', num: '03', title: '运行规则', desc: 'Bot 名称 · 周报 · 提醒 · 归档', icon: <ControlOutlined /> },
   { key: 'authorization', num: '04', title: '任务授权', desc: '任务删除 · 多用户授权', icon: <SafetyCertificateOutlined /> },
 ];
+
+const SECTION_PAGE_DESCRIPTIONS: Record<SectionKey, string> = {
+  model: '配置 DeepSeek 模型与 API Key，用于群内问答、任务抽取与周报生成。密钥只写不读，界面仅展示掩码。',
+  feishu: '配置飞书应用凭据与事件接入。保存后会自动刷新飞书长连接；Webhook 为后续可选方案，目前使用长连接。',
+  rules: '设置虚拟项目经理的名称与行为边界，以及周报、到期提醒和任务归档等运行规则。',
+  authorization: '设置可以在飞书多维表格里真正删除任务记录的飞书用户；未授权删除会被自动恢复。',
+};
 
 const STEP_ICON: Record<SetupStep['key'], ReactNode> = {
   model: <RobotOutlined />,
@@ -561,11 +568,23 @@ function ConfigSkeleton() {
 /* 页面                                                                         */
 /* -------------------------------------------------------------------------- */
 
-export function ConfigPage() {
-  const { message } = App.useApp();
+/** `/config`（含旧版 `?section=` 书签）重定向到独立分类页面。 */
+export function ConfigEntryRedirect() {
   const location = useLocation();
+  const requested = new URLSearchParams(location.search).get('section');
+  return <Navigate to={`/config/${isSectionKey(requested) ? requested : 'model'}`} replace />;
+}
+
+/** `/config/:section` 入口：校验分类；key 保证切换分类时丢弃旧表单并重新加载。 */
+export function ConfigSectionPage() {
+  const { section } = useParams<{ section?: string }>();
+  if (!isSectionKey(section)) return <Navigate to="/config/model" replace />;
+  return <ConfigPage key={section} section={section} />;
+}
+
+function ConfigPage({ section }: { section: SectionKey }) {
+  const { message } = App.useApp();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
 
   const { data, error, loading, reload, setData } = useApi(getConfig, []);
   const feishuUsersState = useApi(listFeishuUsers, []);
@@ -575,10 +594,6 @@ export function ConfigPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionKey>(() => {
-    const raw = new URLSearchParams(location.search).get('section');
-    return isSectionKey(raw) ? raw : 'model';
-  });
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
 
@@ -621,69 +636,6 @@ export function ConfigPage() {
     if (data && !initializedRef.current) initForm(data.config);
   }, [data, initForm]);
 
-  const scrollToSection = useCallback((key: SectionKey) => {
-    const element = document.getElementById(`section-${key}`);
-    if (!element) return;
-    const header = document.querySelector('.topbar') as HTMLElement | null;
-    const bar = document.querySelector('.config-savebar') as HTMLElement | null;
-    const offset = (header?.offsetHeight ?? 68) + (bar?.offsetHeight ?? 64) + 22;
-    const top = element.getBoundingClientRect().top + window.scrollY - offset;
-    window.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-  }, []);
-
-  const updateSectionParam = useCallback(
-    (key: SectionKey) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.set('section', key);
-          return next;
-        },
-        { replace: true },
-      );
-    },
-    [setSearchParams],
-  );
-
-  // 支持通过 ?section=model|feishu|rules 打开并滚动到对应小节（包括从总览 / 空态跳转）。
-  useEffect(() => {
-    if (!data) return;
-    const section = new URLSearchParams(location.search).get('section');
-    if (!isSectionKey(section)) return;
-    setActiveSection(section);
-    const timer = window.setTimeout(() => scrollToSection(section), 100);
-    return () => window.clearTimeout(timer);
-  }, [location.key, location.search, data !== undefined, scrollToSection]);
-
-  // 滚动监听：高亮当前所在小节。
-  useEffect(() => {
-    if (!data) return;
-    let raf = 0;
-    const compute = () => {
-      raf = 0;
-      const header = document.querySelector('.topbar') as HTMLElement | null;
-      const bar = document.querySelector('.config-savebar') as HTMLElement | null;
-      const threshold = (header?.offsetHeight ?? 68) + (bar?.offsetHeight ?? 64) + 56;
-      let current: SectionKey = 'model';
-      for (const key of SECTION_KEYS) {
-        const element = document.getElementById(`section-${key}`);
-        if (element && element.getBoundingClientRect().top <= threshold) current = key;
-      }
-      setActiveSection(current);
-    };
-    const onScroll = () => {
-      if (!raf) raf = window.requestAnimationFrame(compute);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
-    compute();
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
-      if (raf) window.cancelAnimationFrame(raf);
-    };
-  }, [data !== undefined]);
-
   // 刷新 / 关闭页面前提示未保存修改。
   useEffect(() => {
     if (!dirty) return;
@@ -719,12 +671,6 @@ export function ConfigPage() {
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
   }, [dirty]);
-
-  const goSection = (key: SectionKey) => {
-    setActiveSection(key);
-    updateSectionParam(key);
-    scrollToSection(key);
-  };
 
   const focusFirstError = (nextErrors: Record<string, string>) => {
     const firstKey = Object.keys(nextErrors)[0];
@@ -850,12 +796,13 @@ export function ConfigPage() {
   const doneCount = data?.status.steps.filter((step) => step.done).length ?? 0;
   const pendingSteps = data?.status.steps.filter((step) => !step.done) ?? [];
   const totalSteps = data?.status.steps.length ?? 4;
+  const currentNav = NAV_ITEMS.find((item) => item.key === section) ?? NAV_ITEMS[0];
 
   const header = (
     <PageHeader
-      eyebrow="SETTINGS · 配置中心"
-      title="配置中心"
-      description="在这里管理 DeepSeek 模型、飞书应用与事件接入、虚拟项目经理的运行规则与任务授权设置。密钥只写不读，服务端加密存储，界面仅展示掩码。"
+      eyebrow={`SETTINGS · 配置中心 · ${currentNav.num}`}
+      title={currentNav.title}
+      description={SECTION_PAGE_DESCRIPTIONS[section]}
       meta={
         data ? (
           <>
@@ -1122,21 +1069,20 @@ export function ConfigPage() {
       ) : null}
 
       <div className="config-layout">
-        <aside className="config-nav" aria-label="配置小节导航">
+        <aside className="config-nav" aria-label="配置分类导航">
           <div className="config-nav__stick">
-            <div className="config-nav__label">配置小节</div>
-            <nav className="config-nav__list" aria-label="配置小节">
+            <div className="config-nav__label">配置分类</div>
+            <nav className="config-nav__list" aria-label="配置分类">
               {NAV_ITEMS.map((item) => {
                 const ready =
                   item.key === 'model' ? status.modelReady : item.key === 'feishu' ? status.feishuReady && status.webhookReady : null;
-                const active = activeSection === item.key;
+                const active = section === item.key;
                 return (
-                  <button
+                  <Link
                     key={item.key}
-                    type="button"
+                    to={`/config/${item.key}`}
                     className={cn('config-nav__item', active && 'is-active')}
-                    aria-current={active ? 'true' : undefined}
-                    onClick={() => goSection(item.key)}
+                    aria-current={active ? 'page' : undefined}
                   >
                     <span className="config-nav__icon" aria-hidden="true">
                       {item.icon}
@@ -1161,7 +1107,7 @@ export function ConfigPage() {
                         <ExclamationCircleFilled aria-hidden="true" /> 待配置
                       </span>
                     )}
-                  </button>
+                  </Link>
                 );
               })}
             </nav>
@@ -1184,6 +1130,8 @@ export function ConfigPage() {
         </aside>
 
         <div className="config-main">
+          {section === 'model' ? (
+            <>
           {/* ------------------------------ 01 模型服务 ------------------------------ */}
           <section id="section-model" className="card config-section" aria-labelledby="cfg-model-title">
             <SectionHead
@@ -1438,7 +1386,11 @@ export function ConfigPage() {
               )}
             </div>
           </section>
+            </>
+          ) : null}
 
+          {section === 'feishu' ? (
+            <>
           {/* ------------------------------ 02 飞书应用与事件接入 ------------------------------ */}
           <section id="section-feishu" className="card config-section" aria-labelledby="cfg-feishu-title">
             <SectionHead
@@ -1852,7 +1804,11 @@ export function ConfigPage() {
               )}
             </div>
           </section>
+            </>
+          ) : null}
 
+          {section === 'rules' ? (
+            <>
           {/* ------------------------------ 03 运行规则 ------------------------------ */}
           <section id="section-rules" className="card config-section" aria-labelledby="cfg-rules-title">
             <SectionHead
@@ -2185,7 +2141,11 @@ export function ConfigPage() {
               另有多维表格同步（{bitableScheduleLabel}）为固定策略，无需配置；状态变更、负责人、进度与日期会从多维表格同步回 EADAF，并在每轮提醒前先刷新。
             </div>
           </section>
+            </>
+          ) : null}
 
+          {section === 'authorization' ? (
+            <>
           {/* ------------------------------ 04 任务授权 ------------------------------ */}
           <section id="section-authorization" className="card config-section" aria-labelledby="cfg-authorization-title">
             <SectionHead
@@ -2272,7 +2232,11 @@ export function ConfigPage() {
               </Notice>
             )}
           </section>
+            </>
+          ) : null}
 
+          {section === 'model' ? (
+            <>
           {/* ------------------------------ 上线前检查 ------------------------------ */}
           <section id="section-guide" className="card config-section config-guide" aria-labelledby="cfg-guide-title">
             <div className="config-guide__head">
@@ -2336,11 +2300,10 @@ export function ConfigPage() {
                     to={step.href}
                     className={cn('readiness-item__action', step.done ? 'is-done' : 'is-primary')}
                     onClick={(event) => {
-                      // 本页内的小节锚点不触发离开拦截；直接滚动体验更顺滑。
-                      const url = new URL(step.href, window.location.origin);
-                      if (url.pathname === '/config' && isSectionKey(url.searchParams.get('section'))) {
+                      // 已在当前分类页时，点击就绪检查操作直接回到页首的对应卡片。
+                      if (new URL(step.href, window.location.origin).pathname === window.location.pathname) {
                         event.preventDefault();
-                        goSection(url.searchParams.get('section') as SectionKey);
+                        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
                       }
                     }}
                   >
@@ -2360,6 +2323,8 @@ export function ConfigPage() {
               </Link>
             </div>
           </section>
+            </>
+          ) : null}
         </div>
       </div>
 

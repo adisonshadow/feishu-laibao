@@ -72,7 +72,7 @@ export function PingModal({ open, group, onClose, onSent }: PingModalProps) {
 
   const goConfig = () => {
     onClose();
-    navigate('/config?section=feishu');
+    navigate('/config/feishu');
   };
 
   const goGroups = () => {

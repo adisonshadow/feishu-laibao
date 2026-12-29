@@ -10,7 +10,7 @@ import { TasksPage } from '@/pages/TasksPage';
 import { ArchivesPage } from '@/pages/ArchivesPage';
 import { ConversationsPage } from '@/pages/ConversationsPage';
 import { AutomationPage } from '@/pages/AutomationPage';
-import { ConfigPage } from '@/pages/ConfigPage';
+import { ConfigEntryRedirect, ConfigSectionPage } from '@/pages/ConfigPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
 export default function App() {
@@ -32,7 +32,8 @@ export default function App() {
           <Route path="archives" element={<ArchivesPage />} />
           <Route path="conversations" element={<ConversationsPage />} />
           <Route path="automation" element={<AutomationPage />} />
-          <Route path="config" element={<ConfigPage />} />
+          <Route path="config" element={<ConfigEntryRedirect />} />
+          <Route path="config/:section" element={<ConfigSectionPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
         <Route path="/404" element={<Navigate to="/not-found" replace />} />

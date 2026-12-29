@@ -247,7 +247,7 @@ export function GroupsPage() {
                 <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openCreate}>
                   接入第一个群组
                 </Button>
-                <Link to="/config?section=feishu" className="btn btn--ghost btn--lg">
+                <Link to="/config/feishu" className="btn btn--ghost btn--lg">
                   先配置飞书应用
                 </Link>
               </>

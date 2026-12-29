@@ -297,7 +297,7 @@ export function AutomationPage() {
           <Button icon={<ReloadOutlined spin={loading && Boolean(data)} />} onClick={reload} disabled={loading}>
             {loading && data ? '刷新中…' : '刷新'}
           </Button>
-          <Button type="primary" icon={<SettingOutlined />} onClick={() => navigate('/config?section=rules')}>
+          <Button type="primary" icon={<SettingOutlined />} onClick={() => navigate('/config/rules')}>
             调整运行规则
           </Button>
         </>
@@ -528,7 +528,7 @@ export function AutomationPage() {
               下方的计划时间用于预览与联调；阶段二启用后，周报、到期提醒、归档与多维表格同步才会按计划自动执行。当前已启用的策略共 {enabledCount} / {schedules.length} 项，可在配置中心调整规则。
             </p>
           </div>
-          <Link to="/config?section=rules" className="stage-banner__link">
+          <Link to="/config/rules" className="stage-banner__link">
             查看运行规则 <ArrowRightOutlined aria-hidden="true" />
           </Link>
         </div>
@@ -579,7 +579,7 @@ export function AutomationPage() {
               固定节奏由服务端调度器统一驱动 · 时区 Asia/Shanghai · 切换开关请前往配置中心
             </p>
           </div>
-          <Link to="/config?section=rules" className="panel-link">
+          <Link to="/config/rules" className="panel-link">
             调整运行规则 <ArrowRightOutlined aria-hidden="true" />
           </Link>
         </div>
@@ -617,7 +617,7 @@ export function AutomationPage() {
             title="暂无运行记录"
             description="阶段二启用调度器后，周报生成、到期提醒、归档与多维表格同步的运行状态、耗时与错误信息会记录在这里。"
             actions={
-              <Link to="/config?section=rules" className="btn btn--soft btn--sm">
+              <Link to="/config/rules" className="btn btn--soft btn--sm">
                 查看运行规则 <ArrowRightOutlined aria-hidden="true" />
               </Link>
             }
@@ -684,7 +684,7 @@ export function AutomationPage() {
               title="尚未生成周报记录"
               description="阶段二启用后，每周六 11:00 会汇总本周完成、进行中、风险与下周计划，生成周报并发送到每个已启用的群。"
               actions={
-                <Link to="/config?section=rules" className="btn btn--soft btn--sm">
+                <Link to="/config/rules" className="btn btn--soft btn--sm">
                   查看周报设置 <ArrowRightOutlined aria-hidden="true" />
                 </Link>
               }

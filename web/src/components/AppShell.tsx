@@ -47,6 +47,13 @@ const SYSTEM_NAV: NavItem[] = [
 
 type HealthState = 'checking' | 'online' | 'degraded' | 'offline';
 
+const CONFIG_CRUMB_TITLES: Record<string, string> = {
+  model: '模型服务',
+  feishu: '飞书应用与事件',
+  rules: '运行规则',
+  authorization: '任务授权',
+};
+
 function crumbsFor(pathname: string): { section: string; title: string } {
   if (pathname === '/' || pathname === '') return { section: '工作台', title: '总览' };
   if (pathname === '/groups') return { section: '工作台', title: '项目群组' };
@@ -55,7 +62,10 @@ function crumbsFor(pathname: string): { section: string; title: string } {
   if (pathname === '/archives') return { section: '工作台', title: '历史任务存档' };
   if (pathname === '/conversations') return { section: '工作台', title: '历史对话记录' };
   if (pathname === '/automation') return { section: '系统', title: '自动化' };
-  if (pathname === '/config') return { section: '系统', title: '配置中心' };
+  if (pathname === '/config' || pathname.startsWith('/config/')) {
+    const sectionTitle = CONFIG_CRUMB_TITLES[pathname.split('/')[2] || ''];
+    return { section: '系统', title: sectionTitle ? `配置中心 · ${sectionTitle}` : '配置中心' };
+  }
   return { section: '工作台', title: '页面未找到' };
 }
 

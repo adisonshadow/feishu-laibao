@@ -316,7 +316,7 @@ export function computeConfigStatus(config: ConfigPublic, groupCount: number): C
       done: modelReady,
       detail: modelReady ? `${config.model.model} · ${config.model.apiKeyMask}` : '尚未配置可用的模型密钥',
       actionLabel: modelReady ? '查看模型配置' : '配置模型',
-      href: '/config?section=model',
+      href: '/config/model',
     },
     {
       key: 'feishu',
@@ -325,7 +325,7 @@ export function computeConfigStatus(config: ConfigPublic, groupCount: number): C
       done: feishuReady,
       detail: feishuReady ? `App ID ${config.feishu.appId}` : '尚未填写 App ID 或 App Secret',
       actionLabel: feishuReady ? '查看飞书配置' : '配置飞书应用',
-      href: '/config?section=feishu',
+      href: '/config/feishu',
     },
     {
       key: 'webhook',
@@ -338,7 +338,7 @@ export function computeConfigStatus(config: ConfigPublic, groupCount: number): C
           ? '长连接模式已就绪；Webhook 兼容参数已填写（可选）'
           : '长连接模式已就绪（无需公网回调）；Webhook 参数未填写（可选）',
       actionLabel: '查看事件接入',
-      href: '/config?section=feishu',
+      href: '/config/feishu',
     },
     {
       key: 'group',
