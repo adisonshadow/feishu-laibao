@@ -380,6 +380,23 @@ export async function updateBitableRecordFields(params: {
   );
 }
 
+/** 在任务表中新建一条记录（供被删除任务的自动恢复使用）。 */
+export async function createBitableTaskRecord(params: {
+  domain: string;
+  token: string;
+  appToken: string;
+  tableId: string;
+  fields: Record<string, unknown>;
+  chatId?: string;
+}): Promise<string> {
+  return createRecord(
+    { token: params.token, domain: params.domain, chatId: params.chatId || '' },
+    params.appToken,
+    params.tableId,
+    params.fields,
+  );
+}
+
 function dateMs(value: string | null | undefined): number | undefined {
   if (!value) return undefined;
   const parsed = new Date(value).getTime();

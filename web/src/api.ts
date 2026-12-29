@@ -11,6 +11,7 @@ import type {
   ConversationListResponse,
   ConversationMessagesResponse,
   DashboardData,
+  FeishuUserCandidate,
   GroupCreateInput,
   GroupDetailResponse,
   GroupItem,
@@ -18,7 +19,6 @@ import type {
   GroupUpdateInput,
   Pagination,
   TaskDetailResponse,
-  TaskDeleteResult,
   TaskListResponse,
   TestFeishuInput,
   TestModelInput,
@@ -242,6 +242,11 @@ export async function updateConfig(input: ConfigUpdateInput): Promise<ConfigResp
   return apiRequest<ConfigResponse>('/api/admin/config', { method: 'PUT', body: input });
 }
 
+/** 任务授权设置的可选飞书用户（已接入项目群的成员）。 */
+export async function listFeishuUsers(): Promise<FeishuUserCandidate[]> {
+  return apiRequest<FeishuUserCandidate[]>('/api/admin/feishu-users');
+}
+
 export async function testModel(input: TestModelInput): Promise<TestResult> {
   return apiRequest<TestResult>('/api/admin/config/test-model', { method: 'POST', body: input });
 }
@@ -288,11 +293,6 @@ export async function listTasks(query: TaskQuery): Promise<TaskListResponse> {
 
 export async function getTaskDetail(id: string): Promise<TaskDetailResponse> {
   return apiRequest<TaskDetailResponse>(`/api/admin/tasks/${encodeURIComponent(id)}`);
-}
-
-/** 删除任务（仅任务授权设置中的用户可用；后端也会强制校验权限）。 */
-export async function deleteTask(id: string): Promise<TaskDeleteResult> {
-  return apiRequest<TaskDeleteResult>(`/api/admin/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /* -------------------------------------------------------------------------- */

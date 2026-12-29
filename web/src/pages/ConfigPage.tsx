@@ -42,12 +42,13 @@ import type {
   ConfigPublic,
   ConfigResponse,
   ConfigUpdateInput,
+  FeishuUserCandidate,
   SetupStep,
+  TaskDeleteAuthorizedUser,
   TestResult,
   TestSnapshot,
 } from '@shared/types';
-import { describeError, getConfig, testFeishu, testModel, toApiError, updateConfig } from '@/api';
-import { useAuth } from '@/auth';
+import { describeError, getConfig, listFeishuUsers, testFeishu, testModel, toApiError, updateConfig } from '@/api';
 import { useApi } from '@/hooks/useApi';
 import { PageHeader } from '@/components/PageHeader';
 import {
@@ -96,7 +97,7 @@ interface ConfigFormValues {
   reminderLeadHours: number;
   archiveEnabled: boolean;
   archiveRetentionDays: number;
-  taskDeleteAuthorizedUsers: string[];
+  taskDeleteAuthorizedUsers: TaskDeleteAuthorizedUser[];
 }
 
 const FIELD_IDS: Record<string, string> = {
@@ -176,16 +177,17 @@ function formFromConfig(config: ConfigPublic): ConfigFormValues {
   };
 }
 
-function normalizeTaskDeleteAuthorizedUsersInput(value: unknown[]): string[] {
+function normalizeTaskDeleteAuthorizedUsersInput(value: unknown[]): TaskDeleteAuthorizedUser[] {
   const seen = new Set<string>();
-  const users: string[] = [];
+  const users: TaskDeleteAuthorizedUser[] = [];
   for (const raw of value) {
-    const name = (typeof raw === 'string' ? raw : '').trim().slice(0, 100);
-    if (!name) continue;
-    const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    users.push(name);
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const openId = String(item.openId || '').trim();
+    if (!/^ou_[A-Za-z0-9_-]+$/.test(openId) || seen.has(openId)) continue;
+    seen.add(openId);
+    const name = String(item.name || openId).trim().slice(0, 100) || openId;
+    users.push({ openId, name });
     if (users.length >= TASK_DELETE_USER_LIMIT) break;
   }
   return users;
@@ -234,8 +236,8 @@ function validateForm(values: ConfigFormValues): Record<string, string> {
 
   if (values.taskDeleteAuthorizedUsers.length > TASK_DELETE_USER_LIMIT) {
     errors.taskDeleteAuthorizedUsers = `最多设置 ${TASK_DELETE_USER_LIMIT} 个授权用户`;
-  } else if (values.taskDeleteAuthorizedUsers.some((name) => !name.trim() || name.trim().length > 100)) {
-    errors.taskDeleteAuthorizedUsers = '授权用户名不能为空，且最多 100 个字符';
+  } else if (values.taskDeleteAuthorizedUsers.some((user) => !/^ou_/.test(user.openId))) {
+    errors.taskDeleteAuthorizedUsers = '授权用户必须选择带飞书 open_id 的群成员';
   }
 
   return errors;
@@ -561,13 +563,12 @@ function ConfigSkeleton() {
 
 export function ConfigPage() {
   const { message } = App.useApp();
-  const { user } = useAuth();
-  const currentUsername = user?.username || '';
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { data, error, loading, reload, setData } = useApi(getConfig, []);
+  const feishuUsersState = useApi(listFeishuUsers, []);
 
   const [form, setForm] = useState<ConfigFormValues | null>(null);
   const [baseline, setBaseline] = useState<ConfigFormValues | null>(null);
@@ -951,6 +952,26 @@ export function ConfigPage() {
   const timezoneOptions = TIMEZONE_OPTIONS.some((item) => item.value === form.timezone)
     ? TIMEZONE_OPTIONS
     : [...TIMEZONE_OPTIONS, { value: form.timezone, label: form.timezone }];
+
+  const feishuUsers: FeishuUserCandidate[] = feishuUsersState.data ?? [];
+  const feishuUserOptions = (() => {
+    const nameCounts = new Map<string, number>();
+    for (const candidate of feishuUsers) {
+      nameCounts.set(candidate.name, (nameCounts.get(candidate.name) || 0) + 1);
+    }
+    const byId = new Map<string, { value: string; label: string }>();
+    for (const candidate of feishuUsers) {
+      const duplicate = (nameCounts.get(candidate.name) || 0) > 1;
+      const label = duplicate
+        ? `${candidate.name} · ${candidate.groupNames.join('/') || candidate.openId.slice(-8)}`
+        : candidate.name;
+      byId.set(candidate.openId, { value: candidate.openId, label });
+    }
+    for (const saved of form.taskDeleteAuthorizedUsers) {
+      if (!byId.has(saved.openId)) byId.set(saved.openId, { value: saved.openId, label: `${saved.name}（已保存）` });
+    }
+    return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
+  })();
 
   const handleTestModel = async () => {
     if (!form || modelTesting) return;
@@ -2172,15 +2193,15 @@ export function ConfigPage() {
               code="TASK AUTHORIZATION"
               id="cfg-authorization-title"
               title="任务授权设置"
-              description="控制谁可以在管理后台删除任务。只有名单中的用户可以删除，其他账号的删除按钮不可用，后端也会拒绝未授权请求；支持同时设置多个用户。"
+              description="控制谁可以在飞书多维表格里真正删除任务记录。只有名单中的飞书用户可以删除；其他人删除的记录会被「来报」自动恢复（当前租户不支持飞书原生行列级权限，采用事件识别操作者 + 自动恢复）。"
               status={
                 form.taskDeleteAuthorizedUsers.length ? (
                   <span className="section-status section-status--ok">
-                    <CheckCircleFilled aria-hidden="true" /> 已授权 {form.taskDeleteAuthorizedUsers.length} 人
+                    <CheckCircleFilled aria-hidden="true" /> 已授权 {form.taskDeleteAuthorizedUsers.length} 名飞书用户
                   </span>
                 ) : (
                   <span className="section-status section-status--pending">
-                    <LockOutlined aria-hidden="true" /> 尚未授权任何人
+                    <LockOutlined aria-hidden="true" /> 尚未授权飞书用户
                   </span>
                 )
               }
@@ -2188,7 +2209,7 @@ export function ConfigPage() {
 
             <Field
               id="cfg-task-delete-users"
-              label="允许删除任务的用户"
+              label="允许删除多维表格任务记录的飞书用户"
               aside={
                 <span className="field__counter" aria-live="polite">
                   {form.taskDeleteAuthorizedUsers.length} / {TASK_DELETE_USER_LIMIT}
@@ -2197,54 +2218,57 @@ export function ConfigPage() {
               error={errors.taskDeleteAuthorizedUsers}
               hint={
                 <>
-                  填写 EADAF 登录用户名（推荐，如 <code className="mono">admin</code>），也可填写显示名（如「方言」）；按回车或逗号分隔添加多个，匹配忽略大小写。显示名可能重名，建议优先使用用户名。保存后立即生效。
-                  {currentUsername ? ` 当前登录账号：${currentUsername}${user?.displayName && user.displayName !== currentUsername ? `（${user.displayName}）` : ''}。` : ''}
+                  从已接入项目群的飞书成员中选择（按飞书 open_id 精确匹配），支持多选，最多 {TASK_DELETE_USER_LIMIT} 人。被选中的飞书用户在多维表格里删除任务记录时才会真正生效；未授权用户删除的记录会被「来报」自动恢复。
+                  {feishuUsersState.error
+                    ? ` 飞书群成员加载失败：${describeError(feishuUsersState.error)}。请点击「刷新飞书成员」重试。`
+                    : ''}
                 </>
               }
             >
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <Select
                   id="cfg-task-delete-users"
-                  mode="tags"
-                  value={form.taskDeleteAuthorizedUsers}
-                  onChange={(values) =>
-                    setField('taskDeleteAuthorizedUsers', normalizeTaskDeleteAuthorizedUsersInput(values as string[]))
-                  }
-                  tokenSeparators={[',', '，', ';', '；', '\n']}
-                  placeholder="输入 EADAF 用户名或显示名，按回车添加（可多个）"
-                  options={currentUsername ? [{ value: currentUsername, label: `${currentUsername}（当前账号）` }] : []}
+                  mode="multiple"
+                  value={form.taskDeleteAuthorizedUsers.map((item) => item.openId)}
+                  onChange={(openIds: string[]) => {
+                    const selected = new Set(openIds);
+                    const next = form.taskDeleteAuthorizedUsers.filter((item) => selected.has(item.openId));
+                    for (const openId of openIds) {
+                      if (next.some((item) => item.openId === openId)) continue;
+                      const candidate = feishuUsers.find((item) => item.openId === openId);
+                      if (candidate) next.push({ openId: candidate.openId, name: candidate.name });
+                    }
+                    setField('taskDeleteAuthorizedUsers', normalizeTaskDeleteAuthorizedUsersInput(next));
+                  }}
+                  options={feishuUserOptions}
+                  optionFilterProp="label"
+                  showSearch
+                  allowClear
+                  placeholder="选择允许删除多维表格任务的飞书用户（可多选）"
                   style={{ flex: '1 1 360px', minWidth: 0 }}
                   status={errors.taskDeleteAuthorizedUsers ? 'error' : undefined}
-                  aria-label="允许删除任务的用户"
+                  aria-label="允许删除多维表格任务记录的飞书用户"
                   disabled={saving}
+                  notFoundContent={feishuUsersState.loading ? '正在读取飞书群成员…' : '没有匹配的飞书群成员'}
                 />
-                {currentUsername ? (
-                  <Button
-                    icon={<TeamOutlined />}
-                    onClick={() =>
-                      setField(
-                        'taskDeleteAuthorizedUsers',
-                        normalizeTaskDeleteAuthorizedUsersInput([...form.taskDeleteAuthorizedUsers, currentUsername]),
-                      )
-                    }
-                    disabled={
-                      saving ||
-                      form.taskDeleteAuthorizedUsers.some((name) => name.toLowerCase() === currentUsername.toLowerCase())
-                    }
-                  >
-                    加入当前账号
-                  </Button>
-                ) : null}
+                <Button
+                  icon={<ReloadOutlined spin={feishuUsersState.loading} />}
+                  onClick={() => feishuUsersState.reload()}
+                  loading={feishuUsersState.loading}
+                  disabled={saving}
+                >
+                  刷新飞书成员
+                </Button>
               </div>
             </Field>
 
             {form.taskDeleteAuthorizedUsers.length === 0 ? (
-              <Notice tone="warn" title="尚未授权任何用户">
-                当前任务授权名单为空：所有账号都不能删除任务。输入用户名并点击顶部「保存配置」后生效。
+              <Notice tone="warn" title="尚未授权飞书用户">
+                当前名单为空：所有人在多维表格里删除任务记录都会被「来报」自动恢复。请选择授权用户并点击顶部「保存配置」。
               </Notice>
             ) : (
               <Notice tone="info" title="授权范围">
-                仅上述用户可删除任务；删除会同时移除 EADAF 任务与多维表格中的对应记录，并保留操作审计。
+                仅上述飞书用户可以真实删除多维表格任务记录：删除后 EADAF 中的任务也会同步删除。其他用户（或无法识别操作者）删除记录后，来报会用 EADAF 最新任务快照自动重建该记录（生成新的 record_id）并写审计；已归档任务不受影响。
               </Notice>
             )}
           </section>

@@ -10,6 +10,11 @@ import { logger, safeError } from './logger';
 import { formatLocalDateTime, startOfWeekIso, addDaysIso, nowIso } from './time';
 import { deleteBitableTaskRecord } from './bitable';
 import { runBitableSync, type BitableSyncSummary } from './bitable-sync';
+import {
+  cancelExpectedBitableRecordDeletion,
+  markExpectedBitableRecordDeletion,
+  retryPendingBitableRecordRestores,
+} from './task-deletion-guard';
 
 /**
  * 阶段二调度器：到期提醒 / 每周简报 / 30 天归档。
@@ -654,6 +659,7 @@ export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; 
         failedTaskIds.add(asString(row.id));
         continue;
       }
+      markExpectedBitableRecordDeletion(recordId);
       const result = await deleteBitableTaskRecord({
         domain: normalizeFeishuDomain(config?.feishu.domain || 'https://open.feishu.cn'),
         token,
@@ -661,6 +667,7 @@ export async function runArchiveJob(params: { triggeredBy?: string; now?: Date; 
         tableId,
         recordId,
       });
+      if (!result.deleted || result.notFound) cancelExpectedBitableRecordDeletion(recordId);
       if (result.deleted) {
         deletedBitableCount += 1;
       } else {
@@ -795,6 +802,12 @@ async function tick(triggeredBy: 'startup' | 'schedule'): Promise<void> {
     const tz = config.timezone || 'Asia/Shanghai';
     const local = dayjs(now).tz(tz);
     const summary: Record<string, unknown> = { at: now.toISOString(), triggeredBy };
+    try {
+      const restored = await retryPendingBitableRecordRestores();
+      if (restored) summary.bitableRestored = restored;
+    } catch (error) {
+      logger.warn('重试恢复多维表格任务记录失败', { error: safeError(error) });
+    }
     let bitableSync: BitableSyncSummary | undefined;
     try {
       bitableSync = await runBitableSync({ triggeredBy, now });

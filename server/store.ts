@@ -39,6 +39,7 @@ import {
   APP_NAME,
   APP_VERSION,
   ARCHIVE_SCHEDULE_LABEL,
+  OPEN_ID_PATTERN,
   REMINDER_SCHEDULE_LABEL,
   TASK_DELETE_USER_LIMIT,
   TASK_STATUS_LABELS,
@@ -200,18 +201,24 @@ function configHas(row: EadafRow, flag: string, cipher: string): boolean {
   return toBool(row[flag]) || Boolean(row[cipher]);
 }
 
-/** 任务授权用户统一为去重后的字符串列表（兼容 EADAF JSON 的 {items:[...]} 包装）。 */
-export function normalizeTaskDeleteAuthorizedUsers(value: unknown): string[] {
+/**
+ * 任务删除授权的飞书用户列表。
+ * 以 open_id 为唯一标识（事件 operator_id.open_id 与之比对）；name 仅用于界面展示。
+ * 兼容 EADAF JSON 的 {items:[...]} 包装；旧版 EADAF 用户名字符串条目不再生效。
+ */
+export function normalizeTaskDeleteAuthorizedUsers(value: unknown): ConfigPublic['taskDeleteAuthorizedUsers'] {
   const raw = Array.isArray(value) ? value : parseJsonList(value);
   const seen = new Set<string>();
-  const users: string[] = [];
+  const users: ConfigPublic['taskDeleteAuthorizedUsers'] = [];
   for (const item of raw) {
-    const name = (typeof item === 'string' ? item : '').trim().slice(0, 100);
-    if (!name) continue;
-    const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    users.push(name);
+    if (!item || typeof item !== 'object') continue;
+    const object = item as Record<string, unknown>;
+    const openId = String(object.openId ?? object.open_id ?? '').trim();
+    if (!OPEN_ID_PATTERN.test(openId)) continue;
+    if (seen.has(openId)) continue;
+    seen.add(openId);
+    const name = String(object.name ?? object.member_name ?? '').trim().slice(0, 100) || openId.slice(0, 12);
+    users.push({ openId, name });
     if (users.length >= TASK_DELETE_USER_LIMIT) break;
   }
   return users;

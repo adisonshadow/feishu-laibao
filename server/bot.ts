@@ -65,6 +65,7 @@ import {
   summarizeMeeting,
   type MeetingDocResult,
 } from './meeting';
+import { handleBitableRecordChangedEvent } from './task-deletion-guard';
 
 type BotConnectionState = BotConnectionInfo['state'];
 
@@ -295,6 +296,16 @@ async function doRefreshBotConnection(reason: string): Promise<void> {
         .then(() => handleMessageReceiveEvent(data))
         .catch((error) => {
           logger.error('处理飞书消息事件失败', { error: safeError(error) });
+        });
+    },
+    // 多维表格记录被删除/改动：非授权用户删除任务记录时自动恢复（见 task-deletion-guard）。
+    'drive.file.bitable_record_changed_v1': (data: unknown) => {
+      state.lastEventAt = nowIso();
+      eventQueue = eventQueue
+        .catch(() => undefined)
+        .then(() => handleBitableRecordChangedEvent(data))
+        .catch((error) => {
+          logger.error('处理多维表格记录变更事件失败', { error: safeError(error) });
         });
     },
   });

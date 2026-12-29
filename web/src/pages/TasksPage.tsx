@@ -548,10 +548,6 @@ export function TasksPage() {
         initialTask={activeTask}
         open={Boolean(taskIdParam)}
         onClose={closeTask}
-        onDeleted={() => {
-          closeTask();
-          reload();
-        }}
       />
     </div>
   );

@@ -12,6 +12,7 @@ import { getTenantAccessToken, listChatMembers, normalizeFeishuDomain } from './
 import { logger, safeError } from './logger';
 import { nowIso } from './time';
 import { packJsonList, strList } from './formatting';
+import { ensureBitableRecordEventSubscription } from './task-deletion-guard';
 
 /**
  * 多维表格 → EADAF 的轮询同步。
@@ -508,6 +509,8 @@ export async function runBitableSync(params: { triggeredBy?: string; now?: Date 
     summary.groupResults.push(groupResult);
 
     try {
+      // 每次（进程缓存 1 小时）确保该 Base 已订阅记录变更事件，删除守卫才能收到 operator_id。
+      await ensureBitableRecordEventSubscription({ appToken, domain, token });
       const records = await listBitableTaskRecords({ domain, token, appToken, tableId });
       groupResult.recordCount = records.length;
       let membersLoaded = false;

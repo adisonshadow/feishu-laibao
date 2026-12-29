@@ -56,7 +56,7 @@ import {
 import { getBotConnectionInfo, refreshBotConnection } from './bot';
 import { registerAuthRoutes } from './sso';
 import { runAutomationJob } from './scheduler';
-import { canDeleteTasks, deleteTaskAsAuthorizedAdmin } from './task-admin';
+import { listFeishuUserCandidates } from './task-deletion-guard';
 
 function clientIp(req: Request): string {
   return String(req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -141,6 +141,11 @@ export function createApp() {
     res.json({ data: await getConfigResponse() });
   });
 
+  // 任务授权设置的可选飞书用户（来自已接入项目群的群成员）。
+  app.get('/api/admin/feishu-users', async (_req, res) => {
+    res.json({ data: await listFeishuUserCandidates() });
+  });
+
   app.put('/api/admin/config', async (req, res) => {
     const input = configUpdateSchema.parse(req.body);
     const data = await updateConfig(input, req.auth!.username, clientIp(req));
@@ -198,41 +203,7 @@ export function createApp() {
 
   app.get('/api/admin/tasks/:id', async (req, res) => {
     assertUuidParam(req.params.id, 'TASK_NOT_FOUND', '任务不存在');
-    const detail = await getTaskDetail(req.params.id);
-    const canDelete = await canDeleteTasks({
-      username: req.auth!.username,
-      displayName: req.auth!.displayName,
-    });
-    res.json({ data: { ...detail, permissions: { canDelete } } });
-  });
-
-  // 删除任务：仅「配置中心 → 任务授权设置」中的授权用户可操作；前端隐藏按钮之外，后端强制校验。
-  app.delete('/api/admin/tasks/:id', async (req, res) => {
-    assertUuidParam(req.params.id, 'TASK_NOT_FOUND', '任务不存在');
-    const actor = { username: req.auth!.username, displayName: req.auth!.displayName };
-    if (!(await canDeleteTasks(actor))) {
-      await recordAudit({
-        actorName: actor.displayName || actor.username,
-        actorType: 'admin',
-        action: 'task.delete_denied',
-        targetType: 'task',
-        targetId: req.params.id,
-        summary: '未获授权的任务删除请求已拒绝',
-        detail: { actorUsername: actor.username },
-        ip: clientIp(req),
-      });
-      throw new HttpError(
-        403,
-        'TASK_DELETE_FORBIDDEN',
-        '当前账号未获得任务删除授权，请联系管理员在「配置中心 → 任务授权设置」中添加',
-      );
-    }
-    const result = await deleteTaskAsAuthorizedAdmin({
-      taskId: req.params.id,
-      actor,
-      ip: clientIp(req),
-    });
-    res.json({ data: result });
+    res.json({ data: await getTaskDetail(req.params.id) });
   });
 
   // 顺序注意：export 必须在 :id 之前。

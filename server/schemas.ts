@@ -72,7 +72,12 @@ export const configUpdateSchema = z.object({
   archiveEnabled: z.boolean().optional(),
   archiveRetentionDays: z.number().int().min(1, '保留期至少 1 天').max(365, '保留期最多 365 天').optional(),
   taskDeleteAuthorizedUsers: z
-    .array(z.string().trim().min(1, '用户名不能为空').max(100, '用户名最多 100 个字符'))
+    .array(
+      z.object({
+        openId: z.string().trim().regex(OPEN_ID_PATTERN, '飞书用户 open_id 应以 ou_ 开头').max(128),
+        name: z.string().trim().max(100, '显示名最多 100 个字符'),
+      }),
+    )
     .max(TASK_DELETE_USER_LIMIT, `最多设置 ${TASK_DELETE_USER_LIMIT} 个授权用户`)
     .optional(),
 });
