@@ -69,7 +69,7 @@ import {
 /* 常量与表单模型                                                               */
 /* -------------------------------------------------------------------------- */
 
-const SECTION_KEYS = ['model', 'feishu', 'rules', 'authorization'] as const;
+const SECTION_KEYS = ['guide', 'model', 'feishu', 'rules', 'authorization'] as const;
 type SectionKey = (typeof SECTION_KEYS)[number];
 
 function isSectionKey(value: string | null | undefined): value is SectionKey {
@@ -138,6 +138,7 @@ const TOKEN_PRESETS = [1024, 2048, 4096, 8192];
 const RETENTION_PRESETS = [30, 60, 90];
 
 const NAV_ITEMS: Array<{ key: SectionKey; num: string; title: string; desc: string; icon: ReactNode }> = [
+  { key: 'guide', num: '00', title: '上线前检查', desc: '配置就绪度 · 上线清单', icon: <CheckCircleOutlined /> },
   { key: 'model', num: '01', title: '模型服务', desc: 'DeepSeek · API Key · 参数', icon: <RobotOutlined /> },
   { key: 'feishu', num: '02', title: '飞书应用与事件', desc: 'App 凭据 · 长连接 · Webhook', icon: <ApiOutlined /> },
   { key: 'rules', num: '03', title: '运行规则', desc: 'Bot 名称 · 周报 · 提醒 · 归档', icon: <ControlOutlined /> },
@@ -145,6 +146,7 @@ const NAV_ITEMS: Array<{ key: SectionKey; num: string; title: string; desc: stri
 ];
 
 const SECTION_PAGE_DESCRIPTIONS: Record<SectionKey, string> = {
+  guide: '汇总模型、飞书应用、事件接入与项目群的配置就绪状态，按清单逐项补齐后即可在飞书群内使用「来报」。',
   model: '配置 DeepSeek 模型与 API Key，用于群内问答、任务抽取与周报生成。密钥只写不读，界面仅展示掩码。',
   feishu: '配置飞书应用凭据与事件接入。保存后会自动刷新飞书长连接；Webhook 为后续可选方案，目前使用长连接。',
   rules: '设置虚拟项目经理的名称与行为边界，以及周报、到期提醒和任务归档等运行规则。',
@@ -572,13 +574,13 @@ function ConfigSkeleton() {
 export function ConfigEntryRedirect() {
   const location = useLocation();
   const requested = new URLSearchParams(location.search).get('section');
-  return <Navigate to={`/config/${isSectionKey(requested) ? requested : 'model'}`} replace />;
+  return <Navigate to={`/config/${isSectionKey(requested) ? requested : 'guide'}`} replace />;
 }
 
 /** `/config/:section` 入口：校验分类；key 保证切换分类时丢弃旧表单并重新加载。 */
 export function ConfigSectionPage() {
   const { section } = useParams<{ section?: string }>();
-  if (!isSectionKey(section)) return <Navigate to="/config/model" replace />;
+  if (!isSectionKey(section)) return <Navigate to="/config/guide" replace />;
   return <ConfigPage key={section} section={section} />;
 }
 
@@ -1075,7 +1077,13 @@ function ConfigPage({ section }: { section: SectionKey }) {
             <nav className="config-nav__list" aria-label="配置分类">
               {NAV_ITEMS.map((item) => {
                 const ready =
-                  item.key === 'model' ? status.modelReady : item.key === 'feishu' ? status.feishuReady && status.webhookReady : null;
+                  item.key === 'guide'
+                    ? doneCount === totalSteps
+                    : item.key === 'model'
+                      ? status.modelReady
+                      : item.key === 'feishu'
+                        ? status.feishuReady && status.webhookReady
+                        : null;
                 const active = section === item.key;
                 return (
                   <Link
@@ -1094,7 +1102,14 @@ function ConfigPage({ section }: { section: SectionKey }) {
                       </span>
                       <span className="config-nav__desc">{item.desc}</span>
                     </span>
-                    {ready === null ? (
+                    {item.key === 'guide' ? (
+                      <span
+                        className={cn('config-nav__state', ready ? 'config-nav__state--ok' : 'config-nav__state--pending')}
+                        title={ready ? '全部就绪' : '仍有待配置项'}
+                      >
+                        {ready ? <CheckCircleFilled aria-hidden="true" /> : <ExclamationCircleFilled aria-hidden="true" />} {doneCount}/{totalSteps}
+                      </span>
+                    ) : ready === null ? (
                       <span className="config-nav__state config-nav__state--neutral">
                         {item.key === 'authorization' ? '权限' : '规则'}
                       </span>
@@ -2235,7 +2250,7 @@ function ConfigPage({ section }: { section: SectionKey }) {
             </>
           ) : null}
 
-          {section === 'model' ? (
+          {section === 'guide' ? (
             <>
           {/* ------------------------------ 上线前检查 ------------------------------ */}
           <section id="section-guide" className="card config-section config-guide" aria-labelledby="cfg-guide-title">
@@ -2252,6 +2267,9 @@ function ConfigPage({ section }: { section: SectionKey }) {
                   由服务端根据已保存的配置实时计算：模型、飞书应用凭据、事件接入与项目群四项全部就绪后，即可在飞书群内 @来报 使用；周报、提醒与归档等定时能力将在后续启用。这里没有「手动标记完成」按钮，请按实际配置补齐。
                 </p>
               </div>
+            </div>
+
+            <div className="config-guide__summary">
               <div className={cn('config-guide__score', doneCount === totalSteps && 'is-complete')}>
                 <span className="config-guide__score-num">
                   {doneCount}
@@ -2262,17 +2280,17 @@ function ConfigPage({ section }: { section: SectionKey }) {
                   <span style={{ width: `${totalSteps ? Math.round((doneCount / totalSteps) * 100) : 0}%` }} />
                 </div>
               </div>
-            </div>
 
-            {doneCount === totalSteps ? (
-              <Notice tone="success" title="配置已全部就绪">
-                模型、飞书应用与事件接入、项目群均已配置完成。现在可以在飞书群内 @来报 提问并收到回复；周报、提醒与归档等定时能力将在后续启用。
-              </Notice>
-            ) : (
-              <div className="config-guide__pending-note">
-                <InfoCircleOutlined aria-hidden="true" /> 还差 {totalSteps - doneCount} 项：{pendingSteps.map((step) => step.title).join('、')}
-              </div>
-            )}
+              {doneCount === totalSteps ? (
+                <Notice tone="success" title="配置已全部就绪">
+                  模型、飞书应用与事件接入、项目群均已配置完成。现在可以在飞书群内 @来报 提问并收到回复；周报、提醒与归档等定时能力将在后续启用。
+                </Notice>
+              ) : (
+                <div className="config-guide__pending-note">
+                  <InfoCircleOutlined aria-hidden="true" /> 还差 {totalSteps - doneCount} 项：{pendingSteps.map((step) => step.title).join('、')}
+                </div>
+              )}
+            </div>
 
             <ul className="readiness-list">
               {status.steps.map((step, index) => (

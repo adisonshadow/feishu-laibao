@@ -48,6 +48,7 @@ const SYSTEM_NAV: NavItem[] = [
 type HealthState = 'checking' | 'online' | 'degraded' | 'offline';
 
 const CONFIG_CRUMB_TITLES: Record<string, string> = {
+  guide: '上线前检查',
   model: '模型服务',
   feishu: '飞书应用与事件',
   rules: '运行规则',

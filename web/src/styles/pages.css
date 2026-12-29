@@ -3639,6 +3639,29 @@
   gap: 14px 18px;
   margin-bottom: 12px;
 }
+.config-guide__summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.config-guide__summary > .config-guide__score {
+  width: auto;
+  justify-content: center;
+  padding: 12px 14px;
+}
+.config-guide__summary > .config-guide__score .config-guide__score-num {
+  font-size: 28px;
+}
+.config-guide__summary > .notice {
+  min-width: 0;
+  margin-top: 0;
+}
+.config-guide__summary > .config-guide__pending-note {
+  align-self: center;
+  margin-bottom: 0;
+}
 .config-guide__score {
   display: flex;
   flex: 0 0 auto;
@@ -4046,6 +4069,9 @@
   }
   .rules-note .text-link {
     margin-left: 0;
+  }
+  .config-guide__summary {
+    grid-template-columns: minmax(0, 1fr);
   }
   .config-guide__score {
     width: 100%;
