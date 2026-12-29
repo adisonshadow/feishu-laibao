@@ -137,6 +137,32 @@ const LEAD_PRESETS = [12, 24, 48, 72];
 const TOKEN_PRESETS = [1024, 2048, 4096, 8192];
 const RETENTION_PRESETS = [30, 60, 90];
 
+/**
+ * 推荐在飞书开放平台「权限管理 → 批量导入/导出权限」直接导入的完整权限清单。
+ * 对应 2026-12-29 应用当前已开通的应用身份（tenant）与用户身份（user）权限。
+ */
+const FEISHU_BULK_SCOPES = {
+  tenant: [
+    'bitable:app',
+    'docs:permission.member:create',
+    'docx:document',
+    'docx:document.block:convert',
+    'drive:drive',
+    'im:chat:readonly',
+    'im:message.group_at_msg.include_bot:readonly',
+    'im:message.group_at_msg:readonly',
+    'im:message.group_msg.include_bot:read',
+    'im:message.p2p_msg:readonly',
+    'im:message:send_as_bot',
+    'minutes:minutes.artifacts:read',
+    'minutes:minutes.basic:read',
+    'minutes:minutes.transcript:export',
+    'wiki:wiki',
+  ],
+  user: ['bitable:app', 'drive:drive'],
+};
+const FEISHU_BULK_PERMISSIONS_JSON = JSON.stringify({ scopes: FEISHU_BULK_SCOPES }, null, 2);
+
 const NAV_ITEMS: Array<{ key: SectionKey; num: string; title: string; desc: string; icon: ReactNode }> = [
   { key: 'guide', num: '00', title: '上线前检查', desc: '配置就绪度 · 上线清单', icon: <CheckCircleOutlined /> },
   { key: 'model', num: '01', title: '模型服务', desc: 'DeepSeek · API Key · 参数', icon: <RobotOutlined /> },
@@ -1504,7 +1530,7 @@ function ConfigPage({ section }: { section: SectionKey }) {
                   </Badge>
                 </div>
                 <p className="event-card__desc">
-                  已启用飞书官方 SDK <strong>长连接</strong>接收群消息与 @ 事件，无需公网域名、无需回调地址；配置 App ID 与 App Secret，并按下方清单完成权限与事件订阅后，即可在群里 @来报 提问并收到回复。
+                  已启用飞书官方 SDK <strong>长连接</strong>接收群消息与 @ 事件，无需公网域名、无需回调地址；配置 App ID 与 App Secret，并使用下方批量权限 JSON 完成权限配置、添加事件订阅并发布版本后，即可在群里 @来报 提问并收到回复。
                 </p>
                 <div className={cn('event-card__status', status.webhookReady ? 'is-ok' : 'is-pending')}>
                   {status.webhookReady ? (
@@ -1534,46 +1560,46 @@ function ConfigPage({ section }: { section: SectionKey }) {
                     <SafetyCertificateOutlined />
                   </span>
                   <div>
-                    <div className="event-perms__title">已启用 · 当前所需权限与事件订阅</div>
-                    <p>长连接已上线：按下列清单在飞书开放平台开通权限并发布版本后，即可在群里 @来报 提问并收到回复。</p>
+                    <div className="event-perms__title">批量导入权限 · 一次配齐权限与事件订阅</div>
+                    <p>
+                      无需逐项手工开通：复制下面的权限 JSON，在飞书开放平台「权限管理 → 批量导入/导出权限」中一次导入应用身份与用户身份权限，再创建并发布应用版本。
+                    </p>
                   </div>
                 </div>
-                <div className="event-perms__grid">
-                  <div className="event-perms__item event-perms__item--required">
-                    <span className="event-perms__tag event-perms__tag--required">必需</span>
+                <div className="event-perms__bulk">
+                  <div className="event-perms__bulk-head">
                     <div>
-                      <code className="mono">im:message:send_as_bot</code>
-                      <p>以机器人身份发送消息与回复</p>
+                      <strong>批量导入权限 JSON</strong>
+                      <span className="event-perms__bulk-meta">
+                        应用身份 {FEISHU_BULK_SCOPES.tenant.length} 项 · 用户身份 {FEISHU_BULK_SCOPES.user.length} 项
+                      </span>
                     </div>
+                    <CopyButton
+                      text={FEISHU_BULK_PERMISSIONS_JSON}
+                      label="复制权限 JSON"
+                      successText="已复制完整权限 JSON"
+                      showLabel
+                    />
                   </div>
-                  <div className="event-perms__item event-perms__item--required">
-                    <span className="event-perms__tag event-perms__tag--required">必需</span>
-                    <div>
-                      <code className="mono">im:message.group_at_msg:readonly</code>
-                      <p>读取群内 @来报 的消息，记录历史对话</p>
-                    </div>
-                  </div>
-                  <div className="event-perms__item">
-                    <span className="event-perms__tag event-perms__tag--soft">建议</span>
-                    <div>
-                      <code className="mono">im:chat:readonly</code>
-                      <p>读取群信息，用于显示群成员姓名</p>
-                    </div>
-                  </div>
-                  <div className="event-perms__item">
-                    <span className="event-perms__tag event-perms__tag--soft">建议</span>
-                    <div>
-                      <code className="mono">bitable:app</code>
-                      <p>读写群多维表格任务表：建任务同步、回读人工修改与回写状态</p>
-                    </div>
-                  </div>
+                  <pre className="event-perms__json" aria-label="飞书批量导入权限 JSON">
+                    {FEISHU_BULK_PERMISSIONS_JSON}
+                  </pre>
+                  <p className="event-perms__bulk-note">
+                    在飞书开放平台「权限管理 → 批量导入/导出权限 → 批量导入」中粘贴并导入，然后创建版本并发布。清单已覆盖消息收发、群成员、云文档、知识库、妙记与多维表格等当前功能所需权限。
+                  </p>
                 </div>
                 <div className="event-perms__event">
                   <span className="event-perms__tag event-perms__tag--event">事件订阅</span>
-                  <span>
-                    飞书开放平台 → 事件与回调 → 使用长连接接收事件 → 添加 <code className="mono">im.message.receive_v1</code> →
-                    创建并发布应用版本；<strong>无需公网回调地址</strong>。
-                  </span>
+                  <div>
+                    <p>在飞书开放平台 → 事件与回调 → 事件配置中，使用「长连接接收事件」并添加以下两个事件：</p>
+                    <div className="event-perms__events">
+                      <code className="mono">im.message.receive_v1</code>
+                      <span>接收群内 @来报 的消息</span>
+                      <code className="mono">drive.file.bitable_record_changed_v1</code>
+                      <span>多维表格记录变更（任务删除守卫）</span>
+                    </div>
+                    <p>添加后创建并发布应用版本；<strong>无需公网回调地址</strong>。各群多维表格的云文档事件订阅由系统自动完成。</p>
+                  </div>
                 </div>
               </div>
 
@@ -1693,16 +1719,12 @@ function ConfigPage({ section }: { section: SectionKey }) {
                     <strong>App ID / App Secret</strong>：飞书开放平台 → 应用 → 凭证与基础信息；两者均为必填，用于获取租户访问令牌与调用机器人接口。
                   </li>
                   <li>
-                    <strong>必需权限</strong>：<code className="mono">im:message:send_as_bot</code>（以机器人身份发消息）、
-                    <code className="mono">im:message.group_at_msg:readonly</code>（读取群内 @ 消息）。
-                  </li>
-                  <li>
-                    <strong>建议权限</strong>：<code className="mono">im:chat:readonly</code>（显示群成员姓名）、
-                    <code className="mono">bitable:app</code>（后续多维表格）。
+                    <strong>权限（推荐批量配置）</strong>：复制上方「批量导入权限 JSON」，在飞书开放平台 → 权限管理 → 批量导入/导出权限 → 批量导入中一次配齐应用身份与用户身份权限，然后创建并发布版本。
                   </li>
                   <li>
                     <strong>事件订阅（已启用）</strong>：事件与回调 → 使用长连接接收事件 → 添加{' '}
-                    <code className="mono">im.message.receive_v1</code> → 创建并发布应用版本；无需公网回调地址。请把机器人拉进目标群。
+                    <code className="mono">im.message.receive_v1</code> 与{' '}
+                    <code className="mono">drive.file.bitable_record_changed_v1</code> → 创建并发布应用版本；无需公网回调地址。请把机器人拉进目标群。
                   </li>
                   <li>
                     <strong>Webhook 兼容参数</strong>：Verification Token / Encrypt Key 为可选项，仅改用 Webhook 事件回调时需要。
