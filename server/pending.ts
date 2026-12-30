@@ -8,6 +8,8 @@ import { formatLocalDateTime, nowIso } from './time';
 import { logger } from './logger';
 
 export type PendingDateField = 'startAt' | 'dueAt';
+/** create=任务尚未创建，确认时间后再创建；update=批量/会议任务已创建，确认时间后回填到已有任务。 */
+export type PendingMode = 'create' | 'update';
 
 export interface PendingTaskRequest {
   id: string;
@@ -35,6 +37,11 @@ export interface PendingTaskRequest {
   dmMessageId: string;
   dmSentAt: string;
   attempts: number;
+  /** 缺省按 create 处理，兼容旧数据。 */
+  mode?: PendingMode;
+  /** mode=update 时指向已创建的任务。 */
+  taskId?: string;
+  taskNo?: string;
 }
 
 const PENDING_FILE = path.join(ROOT_DIR, 'data', 'pending-task-requests.json');
@@ -102,6 +109,9 @@ export interface CreatePendingInput {
   sourceRef: string;
   sourceMessageId: string;
   sourceExcerpt: string;
+  mode?: PendingMode;
+  taskId?: string;
+  taskNo?: string;
 }
 
 export function createPendingRequest(input: CreatePendingInput): PendingTaskRequest {
@@ -109,6 +119,7 @@ export function createPendingRequest(input: CreatePendingInput): PendingTaskRequ
     id: crypto.randomUUID(),
     createdAt: nowIso(),
     ...input,
+    mode: input.mode || 'create',
     startSkipped: false,
     dueSkipped: false,
     dmMessageId: '',
@@ -172,25 +183,33 @@ export function missingDispatchDateFields(
 /** 给负责人的私信文案（同一个人多个待确认任务合并成一条，避免刷屏）。 */
 export function buildPendingDmText(requesterName: string, items: PendingTaskRequest[]): string {
   const selfAssigned = Boolean(requesterName) && items.every((item) => item.ownerName === requesterName);
+  const allUpdate = items.length > 0 && items.every((item) => item.mode === 'update');
+  const someUpdate = items.some((item) => item.mode === 'update');
   const lines = [
     '【来报 · 任务时间确认】',
-    selfAssigned
-      ? `以下任务安排给你（你也是提问人），请确认时间：`
-      : `${requesterName || '群成员'} 想给你安排${items.length > 1 ? '以下任务' : '一个任务'}：`,
+    allUpdate
+      ? selfAssigned
+        ? '以下任务已经创建给你（你也是提问人），但还缺开始/截止时间，请确认：'
+        : `${requesterName || '群成员'} 给你安排的以下任务已创建，还缺开始/截止时间，请确认：`
+      : someUpdate
+        ? `${requesterName || '群成员'} 给你安排的任务需要确认时间：`
+        : selfAssigned
+          ? `以下任务安排给你（你也是提问人），请确认时间：`
+          : `${requesterName || '群成员'} 想给你安排${items.length > 1 ? '以下任务' : '一个任务'}：`,
   ];
   if (items.length === 1) {
     const item = items[0];
-    lines.push(`「${item.title}」`);
+    lines.push(`${item.mode === 'update' && item.taskNo ? `${item.taskNo} ` : ''}「${item.title}」`);
     lines.push(`还缺：${pendingMissingLabels(item).join('、')}`);
   } else {
     items.forEach((item, index) => {
-      lines.push(`${index + 1}. 「${item.title}」— 还缺：${pendingMissingLabels(item).join('、')}`);
+      lines.push(`${index + 1}. ${item.mode === 'update' && item.taskNo ? `${item.taskNo} ` : ''}「${item.title}」— 还缺：${pendingMissingLabels(item).join('、')}`);
     });
   }
   lines.push('');
   lines.push('请直接回复时间，例如：明天开始，12月27日 18:00 前完成。');
   lines.push('如某项不需要，可回复“不设开始时间”或“不设截止时间”。');
-  lines.push('收到后我会创建任务并同步到多维表格。');
+  lines.push(allUpdate ? '收到后我会把时间回填到对应任务并同步到多维表格。' : someUpdate ? '收到后我会创建或回填任务并同步到多维表格。' : '收到后我会创建任务并同步到多维表格。');
   return lines.join('\n');
 }
 

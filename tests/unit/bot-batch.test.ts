@@ -120,4 +120,11 @@ describe('buildReplyMessages：系统提示禁止编造已执行/已读取', () 
     expect(system.content).toContain('人格设定');
     expect(system.content).toContain('不要编造已执行或已读取的动作');
   });
+
+  it('批量/会议任务口径：先创建并立即私信负责人确认时间，不默认说成待排期', () => {
+    const [system] = replyMessages({ userText: '根据会议内容生成任务' });
+    expect(system.content).toContain('立即私信负责人确认开始/截止时间');
+    expect(system.content).toContain('回填到对应任务并同步多维表格');
+    expect(system.content).toContain('不要默认说成“待排期”');
+  });
 });

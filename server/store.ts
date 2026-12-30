@@ -2035,6 +2035,57 @@ export async function createChatTask(input: CreateChatTaskInput): Promise<{ task
   return { task, row };
 }
 
+export interface UpdateChatTaskScheduleInput {
+  taskId: string;
+  /** 传 undefined 表示不改；传 ISO 字符串表示回填该时间。 */
+  startAt?: string | null;
+  dueAt?: string | null;
+  actorName?: string;
+  actorOpenId?: string;
+}
+
+export interface UpdateChatTaskScheduleResult {
+  task: TaskItem;
+  changed: boolean;
+  previousStartAt: string | null;
+  previousDueAt: string | null;
+}
+
+/** 负责人在私信中确认时间后，回填已创建任务的开始/截止时间（供批量/会议任务使用）。 */
+export async function updateChatTaskSchedule(input: UpdateChatTaskScheduleInput): Promise<UpdateChatTaskScheduleResult | null> {
+  const row = await eadaf.findById('taskFindById', input.taskId);
+  if (!row) return null;
+  const now = nowIso();
+  const normalize = (value: string | null | undefined): string | null => {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  };
+  const startAt = input.startAt === undefined ? undefined : normalize(input.startAt);
+  const dueAt = input.dueAt === undefined ? undefined : normalize(input.dueAt);
+  const patch: Record<string, unknown> = {};
+  if (startAt) patch.startAt = startAt;
+  if (dueAt) {
+    patch.dueAt = dueAt;
+    // 新截止时间生效后重新启用到期提醒。
+    patch.reminderStage = 'none';
+  }
+  const changed = Object.keys(patch).length > 0;
+  if (changed) {
+    patch.lastModifiedAt = now;
+    patch.updatedBy = 'ai_pm';
+    await eadaf.update('taskUpdate', input.taskId, patch);
+    await eadaf.update('groupUpdate', s(row.groupId), { lastActivityAt: now }).catch(() => undefined);
+  }
+  const detail = await getTaskDetail(input.taskId);
+  return {
+    task: detail.task,
+    changed,
+    previousStartAt: s(row.startAt) || null,
+    previousDueAt: s(row.dueAt) || null,
+  };
+}
+
 export interface CompleteChatTaskInput {
   groupId: string;
   chatId: string;

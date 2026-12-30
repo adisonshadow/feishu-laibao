@@ -89,5 +89,34 @@ describe('任务缺时间 → 私信确认', () => {
     expect(text).toContain('还缺：开始日期、截止日期');
     expect(text).toContain('还缺：截止日期');
     expect(text).toContain('请直接回复时间');
+    expect(text).toContain('收到后我会创建任务并同步到多维表格');
+  });
+
+  it('批量/会议任务使用 update 模式：私信说明任务已创建、带任务编号，回复后回填', () => {
+    const items = [
+      pending({ id: 'u-1', mode: 'update', taskId: 'task-1', taskNo: 'T-20261230-0001', title: '确认设备培训时间' }),
+      pending({ id: 'u-2', mode: 'update', taskId: 'task-2', taskNo: 'T-20261230-0002', title: '确认车间配套要求' }),
+    ];
+    const selfText = buildPendingDmText('陆世平', items);
+    expect(selfText).toContain('以下任务已经创建给你');
+    expect(selfText).toContain('T-20261230-0001 「确认设备培训时间」');
+    expect(selfText).toContain('T-20261230-0002 「确认车间配套要求」');
+    expect(selfText).toContain('回填到对应任务');
+    expect(selfText).not.toContain('收到后我会创建任务');
+
+    const otherText = buildPendingDmText('陆世平', [
+      pending({ id: 'u-3', mode: 'update', taskId: 'task-3', taskNo: 'T-20261230-0003', title: '评估可视化项目方案', ownerName: '方言' }),
+    ]);
+    expect(otherText).toContain('陆世平 给你安排的以下任务已创建');
+    expect(otherText).toContain('T-20261230-0003 「评估可视化项目方案」');
+  });
+
+  it('create 与 update 混合时使用通用文案，不误导为只创建或只回填', () => {
+    const text = buildPendingDmText('陆世平', [
+      pending({ id: 'm-1', title: '新建任务' }),
+      pending({ id: 'm-2', mode: 'update', taskId: 'task-2', taskNo: 'T-20261230-0002', title: '已有任务' }),
+    ]);
+    expect(text).toContain('需要确认时间');
+    expect(text).toContain('收到后我会创建或回填任务并同步到多维表格');
   });
 });
