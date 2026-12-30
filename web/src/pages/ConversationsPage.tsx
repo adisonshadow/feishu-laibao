@@ -748,7 +748,7 @@ export function ConversationsPage() {
     if (msgLoading) return;
     const total = threadPagination?.totalPages ?? 1;
     setMsgPage(Math.min(Math.max(1, next), Math.max(1, total)));
-    // 翻页后滚到时间线顶部，便于从最早一条开始读
+    // 翻页后滚到时间线顶部，便于从本页最新一条开始读
     const card = document.querySelector('.conv-thread-card');
     if (card && typeof window !== 'undefined') {
       const top = card.getBoundingClientRect().top + window.scrollY - 84;
@@ -1220,8 +1220,7 @@ export function ConversationsPage() {
         {threadPagination && threadPagination.total > 0 ? (
           <div className="conv-thread__foot">
             <span className="conv-thread__foot-info">
-              第 {threadPagination.page} / {threadPagination.totalPages} 页 · 共 {threadPagination.total} 条消息 · 每页 {threadPagination.pageSize} 条
-              {threadPagination.totalPages > 1 ? ' · 翻页从最早一条开始阅读' : ''}
+              第 {threadPagination.page} / {threadPagination.totalPages} 页 · 共 {threadPagination.total} 条消息 · 每页 {threadPagination.pageSize} 条 · 按时间倒序（最新在前）
             </span>
             {threadPagination.totalPages > 1 ? (
               <>

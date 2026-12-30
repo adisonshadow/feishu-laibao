@@ -1899,9 +1899,10 @@ export async function getConversationMessages(id: string, query: ConversationMes
   ]);
   const group = groupRows.find((g) => s(g.id) === s(row.groupId)) || groupRows.find((g) => s(g.chatId) === s(row.chatId));
   const groupName = trimmed(group?.projectName) || trimmed(group?.name) || trimmed(row.title) || s(row.chatId);
+  // 历史对话页按时间倒序（最新在前）分页；机器人上下文另走 recentConversationMessages（保持升序）。
   const all = messageRows.map(mapMessageRow).sort((a, b) => {
-    const diff = new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime();
-    return diff || a.id.localeCompare(b.id);
+    const diff = new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime();
+    return diff || b.id.localeCompare(a.id);
   });
   let filtered = all;
   if (query.direction === 'incoming') filtered = filtered.filter((item) => item.direction === 'incoming');
@@ -1912,7 +1913,7 @@ export async function getConversationMessages(id: string, query: ConversationMes
     filtered = filtered.filter((item) => `${item.content}\n${item.senderName}`.toLowerCase().includes(needle));
   }
   const paged = paginate(filtered, query.page, query.pageSize);
-  const lastRow = [...all].sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime())[0] || null;
+  const lastRow = all[0] || null;
   const conversation = mapConversationRow(row, {
     groupName,
     lastMessage: lastRow
