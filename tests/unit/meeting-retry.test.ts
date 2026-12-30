@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findRetryMeetingUrl, isMeetingRetryCommand } from '../../server/meeting';
+import { findLatestMeetingRequest, findRetryMeetingUrl, isMeetingRetryCommand } from '../../server/meeting';
 
 /**
  * 群内“重试”会议整理：
@@ -161,5 +161,37 @@ describe('findRetryMeetingUrl：从上一次失败中找回会议链接', () => 
       userMessage('om_u1', `帮我整理这篇会议纪要：${MINUTES_URL}`, '2026-12-23T08:00:00.000Z'),
     ];
     expect(findRetryMeetingUrl(recent)).toBe(MINUTES_URL);
+  });
+});
+
+describe('findLatestMeetingRequest：区分失败/成功/进行中，供群回复避免“没找到失败链接”的误导', () => {
+  it('最新会议已成功 → outcome=success 且返回链接', () => {
+    const recent: ReplyLike[] = [
+      userMessage('om_u1', `帮我整理这篇会议纪要：${MINUTES_URL}`, '2026-12-23T08:00:00.000Z'),
+      botMessage('om_b1', SUCCESS_REPLY, '2026-12-23T08:01:00.000Z'),
+    ];
+    expect(findLatestMeetingRequest(recent)).toEqual({ url: MINUTES_URL, outcome: 'success' });
+    expect(findRetryMeetingUrl(recent)).toBeNull();
+  });
+
+  it('失败后同一链接重试成功 → outcome=success，不重复重试', () => {
+    const recent: ReplyLike[] = [
+      userMessage('om_u1', `帮我整理这篇会议纪要：${MINUTES_URL}`, '2026-12-23T08:00:00.000Z'),
+      botMessage('om_b1', READ_FAILURE_REPLY, '2026-12-23T08:00:40.000Z'),
+      userMessage('om_retry', '重试一次', '2026-12-23T08:01:00.000Z'),
+      botMessage('om_b2', SUCCESS_REPLY, '2026-12-23T08:01:20.000Z'),
+    ];
+    expect(findLatestMeetingRequest(recent)).toEqual({ url: MINUTES_URL, outcome: 'success' });
+  });
+
+  it('有链接但机器人还没回复 → outcome=pending', () => {
+    const recent: ReplyLike[] = [
+      userMessage('om_u1', `帮我整理这篇会议纪要：${MINUTES_URL}`, '2026-12-23T08:00:00.000Z'),
+    ];
+    expect(findLatestMeetingRequest(recent)).toEqual({ url: MINUTES_URL, outcome: 'pending' });
+  });
+
+  it('找不到会议链接 → null', () => {
+    expect(findLatestMeetingRequest([userMessage('om_u1', '你好', '2026-12-23T08:00:00.000Z')])).toBeNull();
   });
 });

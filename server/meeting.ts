@@ -100,13 +100,19 @@ export interface RetryHistoryMessage {
 /** 机器人回复中表明“整理/读取失败、尚未创建文档和任务”的文案。 */
 const MEETING_RETRY_FAILURE_RE = /AI\s*整理会议纪要时出错|会议纪要\s*AI\s*整理失败|暂时读不到这篇会议纪要/;
 
+export interface LatestMeetingRequest {
+  url: string;
+  /** failure=整理/读取失败可重试；success=已整理完成；pending=还没拿到会议结果 */
+  outcome: 'failure' | 'success' | 'pending';
+}
+
 /**
- * 从最近对话里找出“上一次失败、可重试”的会议链接。
+ * 找出最近一条带会议链接的用户消息，并判断它之后最近一次会议结果。
  * - recent 按时间升序（若每条都有 sentAt 会自动排序）；
- * - 只认最近一条带会议链接的用户消息；其后机器人回复明确是整理/读取失败才返回链接；
- * - 如果最近一次已经整理成功（或还没回复），返回 null，避免重复创建文档/任务。
+ * - 同一链接先失败、重试成功后，以最近结果 success 为准，避免重复创建文档/任务；
+ * - 与会议无关的机器人消息（问答兜底、初始化表格等）不改变结论。
  */
-export function findRetryMeetingUrl(recent: RetryHistoryMessage[], currentMessageKey = ''): string | null {
+export function findLatestMeetingRequest(recent: RetryHistoryMessage[], currentMessageKey = ''): LatestMeetingRequest | null {
   const list = Array.isArray(recent) ? [...recent] : [];
   if (list.length > 1 && list.every((item) => typeof item?.sentAt === 'string' && item.sentAt)) {
     list.sort((a, b) => new Date(String(a.sentAt)).getTime() - new Date(String(b.sentAt)).getTime());
@@ -118,18 +124,22 @@ export function findRetryMeetingUrl(recent: RetryHistoryMessage[], currentMessag
     const link = extractMeetingLink(String(item.content || ''));
     if (!link) continue;
     const botRepliesAfter = list.slice(index + 1).filter((message) => message?.senderType === 'bot');
-    if (!botRepliesAfter.length) return null;
-    // 以“最近一次会议结果”为准：同一链接先失败、重试后成功时，不能再被旧失败记录触发重复整理。
-    // 与会议无关的机器人消息（问答兜底、初始化表格等）不改变结论。
+    if (!botRepliesAfter.length) return { url: link.url, outcome: 'pending' };
     let lastOutcome: 'failure' | 'success' | null = null;
     for (const message of botRepliesAfter) {
       const content = String(message.content || '');
       if (content.includes('并整理完成')) lastOutcome = 'success';
       else if (MEETING_RETRY_FAILURE_RE.test(content)) lastOutcome = 'failure';
     }
-    return lastOutcome === 'failure' ? link.url : null;
+    return { url: link.url, outcome: lastOutcome || 'pending' };
   }
   return null;
+}
+
+/** 从最近对话里找出“上一次失败、可重试”的会议链接；最近一次已成功或还没结果返回 null。 */
+export function findRetryMeetingUrl(recent: RetryHistoryMessage[], currentMessageKey = ''): string | null {
+  const latest = findLatestMeetingRequest(recent, currentMessageKey);
+  return latest?.outcome === 'failure' ? latest.url : null;
 }
 
 function classifyError(error: unknown, fallbackReason: MeetingAccessError['reason'] = 'fetch_failed'): MeetingAccessError {
@@ -534,5 +544,6 @@ export const __test__ = {
   normalizeDate,
   stripMergeInfo,
   isMeetingRetryCommand,
+  findLatestMeetingRequest,
   findRetryMeetingUrl,
 };

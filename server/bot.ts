@@ -61,6 +61,7 @@ import {
   createMeetingDocx,
   extractMeetingLink,
   fetchMeetingSource,
+  findLatestMeetingRequest,
   findRetryMeetingUrl,
   isMeetingRetryCommand,
   meetingPermissionGuide,
@@ -1535,17 +1536,23 @@ async function handleMessageReceiveEvent(data: unknown): Promise<void> {
       if (isMeetingRetryCommand(userText)) {
         // “重试一次/再试一次”：找回上一次失败的会议链接真正重跑，而不是交给问答模型自由发挥。
         const history = await recentConversationMessages(`chat:${parsed.chatId}`, 20).catch(() => []);
-        const retryUrl = findRetryMeetingUrl(history, parsed.messageId);
+        const latestMeeting = findLatestMeetingRequest(history, parsed.messageId);
+        const retryUrl = latestMeeting?.outcome === 'failure' ? latestMeeting.url : '';
         if (retryUrl) {
           plan = { intent: 'meeting', tasks: [], meetingUrl: retryUrl };
           logger.info('识别到会议纪要重试指令，重试上一条失败的纪要', { messageId: parsed.messageId, url: retryUrl.slice(0, 120) });
         } else {
           plan = { intent: 'query', tasks: [], error: 'retry_without_meeting_link' };
-          replyText = '我这边没找到刚才失败的那篇会议纪要链接，麻烦把链接再发我一次，我马上重新整理。';
+          replyText =
+            latestMeeting?.outcome === 'success'
+              ? '这篇会议纪要刚刚已经整理完成并创建了任务，不需要重复重试；如需重新生成一份，请把会议链接再发我一次。'
+              : latestMeeting?.outcome === 'pending'
+                ? '上一条会议纪要还在整理中，我这边还没拿到最终结果，请稍等一会儿再让我重试。'
+                : '我这边没找到刚才失败的那篇会议纪要链接，麻烦把链接再发我一次，我马上重新整理。';
           replyModel = 'action:meeting_retry_lookup';
           aiOk = true;
           handled = true;
-          actionKind = 'meeting_retry_lookup';
+          actionKind = latestMeeting?.outcome === 'success' ? 'meeting_already_done' : 'meeting_retry_lookup';
         }
       } else {
         plan = await planIntent({ config, groupName, senderName, text: userText, now: new Date() });
@@ -1586,32 +1593,40 @@ async function handleMessageReceiveEvent(data: unknown): Promise<void> {
           // “根据会议内容生成任务/整理一下会议纪要”没带链接时：优先找回上一条失败的纪要自动重试，
           // 找不到时再让用户补链接（避免问答模型编造“已读取/已拆任务”）。
           const history = await recentConversationMessages(`chat:${parsed.chatId}`, 20).catch(() => []);
-          const retryUrl = findRetryMeetingUrl(history, parsed.messageId);
-          if (retryUrl) {
-            meetingUrl = retryUrl;
-            logger.info('会议请求未带链接，自动重试上一条失败的纪要', { messageId: parsed.messageId, url: retryUrl.slice(0, 120) });
+          const latestMeeting = findLatestMeetingRequest(history, parsed.messageId);
+          if (latestMeeting?.outcome === 'failure') {
+            meetingUrl = latestMeeting.url;
+            logger.info('会议请求未带链接，自动重试上一条失败的纪要', { messageId: parsed.messageId, url: meetingUrl.slice(0, 120) });
+          } else if (latestMeeting?.outcome === 'success') {
+            replyText = '这篇会议纪要已经整理完成并创建了任务，不需要重复生成；如需重新生成一份，请把会议链接再发我一次。';
+            replyModel = 'action:meeting_retry_lookup';
+            aiOk = true;
+            handled = true;
+            actionKind = 'meeting_already_done';
           }
         }
-        const result = await runMeetingAction({
-          config,
-          groupRow,
-          groupId,
-          chatId: parsed.chatId,
-          groupName,
-          projectName: groupName,
-          senderOpenId: parsed.senderOpenId,
-          senderName,
-          token,
-          domain,
-          url: meetingUrl,
-          messageId: parsed.messageId,
-          grantedScopes,
-        });
-        replyText = result.replyText;
-        replyModel = 'action:meeting';
-        aiOk = !result.error;
-        handled = true;
-        if (result.error) aiError = result.error.slice(0, 300);
+        if (!handled) {
+          const result = await runMeetingAction({
+            config,
+            groupRow,
+            groupId,
+            chatId: parsed.chatId,
+            groupName,
+            projectName: groupName,
+            senderOpenId: parsed.senderOpenId,
+            senderName,
+            token,
+            domain,
+            url: meetingUrl,
+            messageId: parsed.messageId,
+            grantedScopes,
+          });
+          replyText = result.replyText;
+          replyModel = 'action:meeting';
+          aiOk = !result.error;
+          handled = true;
+          if (result.error) aiError = result.error.slice(0, 300);
+        }
       } else if (plan.intent === 'complete_task') {
         actionKind = 'complete_task';
         const result = await runCompleteTaskAction({
@@ -1775,6 +1790,8 @@ async function handleMessageReceiveEvent(data: unknown): Promise<void> {
           ? '整理会议纪要并生成文档/任务'
         : actionKind === 'meeting_retry_lookup'
           ? '未找到可重试的会议纪要'
+        : actionKind === 'meeting_already_done'
+          ? '会议纪要已整理，跳过重复生成'
         : actionKind === 'create_tasks'
           ? '创建群内任务'
           : actionKind === 'complete_task'
