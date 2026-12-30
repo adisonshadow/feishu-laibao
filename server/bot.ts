@@ -1088,7 +1088,7 @@ async function handlePrivateTaskReply(params: {
     return;
   }
   if (!parsed.supported) {
-    await sendPrivateText({ token, domain, openId: parsed.senderOpenId, text: '请用文字回复任务需要补充的开始/截止时间，例如：明天开始，12月27日 18:00 前完成。' });
+      await sendPrivateText({ token, domain, openId: parsed.senderOpenId, text: '请用文字回复任务需要补充的开始/截止时间，例如：明天开始，后天 18:00 前完成。' });
     return;
   }
   const text = parsed.promptText || parsed.displayText || '';

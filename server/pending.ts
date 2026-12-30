@@ -207,7 +207,7 @@ export function buildPendingDmText(requesterName: string, items: PendingTaskRequ
     });
   }
   lines.push('');
-  lines.push('请直接回复时间，例如：明天开始，12月27日 18:00 前完成。');
+  lines.push('请直接回复时间，例如：明天开始，后天 18:00 前完成。');
   lines.push('如某项不需要，可回复“不设开始时间”或“不设截止时间”。');
   lines.push(allUpdate ? '收到后我会把时间回填到对应任务并同步到多维表格。' : someUpdate ? '收到后我会创建或回填任务并同步到多维表格。' : '收到后我会创建任务并同步到多维表格。');
   return lines.join('\n');
