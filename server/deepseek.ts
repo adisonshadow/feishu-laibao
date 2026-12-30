@@ -104,10 +104,21 @@ export interface DeepSeekChatResult {
   content: string;
   model: string;
   latencyMs: number;
+  /** 模型结束原因；length 表示输出（含思考）耗尽 max_tokens 被截断。 */
+  finishReason?: string;
+  /** 仅推理模型返回：本次回答消耗的思考 token 数。 */
+  reasoningTokens?: number;
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
 }
 
-/** 生成一次非流式 chat 回复（阶段二群内 @ 回复用）；失败抛出带可读原因的 Error。 */
+/**
+ * 生成一次非流式 chat 回复；失败抛出带可读原因的 Error。
+ *
+ * 对 deepseek-flash 这类默认会深度思考的模型：
+ * - 思考 token 与正文共用 max_tokens，小预算下正文会被截断（finish_reason=length）；
+ * - 结构化抽取场景可传 disableThinking 关闭思考，并用 jsonMode 约束为合法 JSON；
+ * - 若兼容端点不识别这些扩展参数（400），会自动去掉后重试一次。
+ */
 export async function createDeepSeekChat(params: {
   baseUrl: string;
   apiKey: string;
@@ -116,52 +127,81 @@ export async function createDeepSeekChat(params: {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  /** 关闭深度思考（仅对支持 thinking 参数的模型/端点生效）。 */
+  disableThinking?: boolean;
+  /** 要求模型只输出合法 JSON（response_format=json_object）。 */
+  jsonMode?: boolean;
 }): Promise<DeepSeekChatResult> {
   if (!params.apiKey) throw new Error('尚未配置 DeepSeek API Key');
   if (!params.model) throw new Error('尚未配置模型名称');
   const endpoint = normalizeChatEndpoint(params.baseUrl);
   const started = Date.now();
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${params.apiKey}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        model: params.model,
-        messages: params.messages,
-        temperature: Math.max(0, Math.min(2, Number.isFinite(params.temperature) ? Number(params.temperature) : 0.2)),
-        max_tokens: Math.max(64, Math.min(4096, Math.trunc(params.maxTokens || 1024))),
-        stream: false,
-      }),
-      signal: AbortSignal.timeout(params.timeoutMs ?? 45_000),
-    });
-  } catch (error) {
-    const raw = (error as Error)?.name === 'TimeoutError' ? '请求超时' : (error as Error).message;
-    throw new Error(`无法连接 DeepSeek API：${raw}`);
-  }
-  const text = await response.text();
-  let payload: any = null;
-  try {
-    payload = text ? JSON.parse(text) : null;
-  } catch {
-    /* ignore */
+  const maxTokens = Math.max(64, Math.min(16384, Math.trunc(params.maxTokens || 1024)));
+  const extras: Record<string, unknown> = {};
+  if (params.disableThinking) extras.thinking = { type: 'disabled' };
+  if (params.jsonMode) extras.response_format = { type: 'json_object' };
+  const baseBody = {
+    model: params.model,
+    messages: params.messages,
+    temperature: Math.max(0, Math.min(2, Number.isFinite(params.temperature) ? Number(params.temperature) : 0.2)),
+    max_tokens: maxTokens,
+    stream: false,
+  };
+  const call = async (withExtras: boolean): Promise<{ response: Response; text: string; payload: any }> => {
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${params.apiKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(withExtras ? { ...baseBody, ...extras } : baseBody),
+        signal: AbortSignal.timeout(params.timeoutMs ?? 45_000),
+      });
+    } catch (error) {
+      const raw = (error as Error)?.name === 'TimeoutError' ? '请求超时' : (error as Error).message;
+      throw new Error(`无法连接 DeepSeek API：${raw}`);
+    }
+    const text = await response.text();
+    let payload: any = null;
+    try {
+      payload = text ? JSON.parse(text) : null;
+    } catch {
+      /* ignore */
+    }
+    return { response, text, payload };
+  };
+
+  let { response, text, payload } = await call(true);
+  // 兼容端点可能不认识 thinking / response_format：带扩展参数 400 时退回标准请求再试一次。
+  if (!response.ok && response.status === 400 && Object.keys(extras).length) {
+    ({ response, text, payload } = await call(false));
   }
   if (!response.ok) {
     throw new Error(explainDeepSeekError(response.status, payload, text));
   }
   const choices = payload?.choices;
-  const content = Array.isArray(choices) ? String(choices[0]?.message?.content || '').trim() : '';
+  const choice = Array.isArray(choices) ? choices[0] : null;
+  const content = choice ? String(choice?.message?.content || '').trim() : '';
+  const finishReason = choice?.finish_reason ? String(choice.finish_reason) : undefined;
+  const reasoningTokensRaw = Number(payload?.usage?.completion_tokens_details?.reasoning_tokens);
+  const reasoningTokens = Number.isFinite(reasoningTokensRaw) && reasoningTokensRaw > 0 ? reasoningTokensRaw : undefined;
   if (!content) {
+    if (finishReason === 'length') {
+      throw new Error(
+        `模型输出被截断（finish_reason=length${reasoningTokens ? `，思考已消耗 ${reasoningTokens} tokens` : ''}），请提高最大输出 Token 或关闭深度思考`,
+      );
+    }
     throw new Error('DeepSeek 返回为空或格式异常');
   }
   return {
     content,
     model: String(payload?.model || params.model),
     latencyMs: Date.now() - started,
+    finishReason,
+    reasoningTokens,
     usage: payload?.usage
       ? {
           promptTokens: payload.usage.prompt_tokens,

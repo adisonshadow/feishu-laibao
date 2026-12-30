@@ -48,4 +48,10 @@ describe('会议纪要意图不误建任务', () => {
     expect(plan.intent).toBe('meeting');
     expect(plan.meetingUrl).toBe('');
   });
+
+  it('“根据会议内容生成任务”即使没贴链接也走会议链路（由机器人从最近失败纪要补链接重试）', async () => {
+    const plan = await planIntent({ config, groupName: '美甲', senderName: '陆世平', text: '根据会议内容生成任务' });
+    expect(plan.intent).toBe('meeting');
+    expect(plan.meetingUrl).toBe('');
+  });
 });

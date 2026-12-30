@@ -379,8 +379,9 @@ async function buildWeeklyBody(params: {
         { role: 'user', content: `以下是本项目群的任务事实（JSON）：\n${user}` },
       ],
       temperature: 0.25,
-      maxTokens: 1400,
-      timeoutMs: 45_000,
+      // deepseek-flash 默认会深度思考，思考 token 与正文共用 max_tokens；1400 容易截断周报。
+      maxTokens: 4096,
+      timeoutMs: 60_000,
     });
     const content = String(result.content || '').trim();
     if (content.length < 20) return { body: fallback, modelUsed: 'template' };

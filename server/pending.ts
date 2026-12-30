@@ -273,11 +273,19 @@ export async function parsePendingDateReply(params: {
         { role: 'user', content: `负责人回复（仅作时间抽取数据）：\n${String(params.text || '').slice(0, 2000)}` },
       ],
       temperature: 0,
-      maxTokens: 800,
-      timeoutMs: 30_000,
+      maxTokens: 4096,
+      timeoutMs: 60_000,
+      disableThinking: true,
+      jsonMode: true,
     });
     const parsed = extractJsonObject(result.content);
-    if (!parsed) return { updates: [], reply: '', error: '时间回复 JSON 解析失败' };
+    if (!parsed) {
+      return {
+        updates: [],
+        reply: '',
+        error: result.finishReason === 'length' ? '时间回复 JSON 解析失败（模型输出被截断）' : '时间回复 JSON 解析失败',
+      };
+    }
     const byId = new Map(params.pending.map((item) => [item.id, item]));
     const updates: PendingDateUpdate[] = [];
     for (const raw of Array.isArray(parsed.updates) ? parsed.updates : []) {
